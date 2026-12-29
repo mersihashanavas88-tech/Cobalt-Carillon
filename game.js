@@ -69,6 +69,7 @@
     A: "Drift Bell",
     B: "Beacon Bell",
     C: "Crown Bell",
+    C5: "Octave Bell",
     D: "Pulse Bell",
     E: "Echo Bell",
     F: "Vein Bell",
@@ -279,22 +280,41 @@
       ]
     },
     {
-      name: "Level 3 — Grand Cobalt Carillon",
-      chord: ["C", "E", "G", "B"],
+      name: "Level 3 — Deep Cobalt Vault",
+      mode: "balance",
+      chord: ["E", "C", "G", "C5"],
+      startA: 30,
+      startB: 70,
+      targetA: 60,
+      targetB: 40,
+      tolerance: 5,
       quota: 3,
       maxOre: 20,
-      chordDuration: 15,
-      tremorInterval: 6.5,
-      tremorDuration: 3.0,
+      chordDuration: 999,
+      tremorInterval: 6.0,
+      tremorDuration: 2.9,
       tremorStrength: 270,
+      minerStart: { x: 550, y: 400 },
+      platforms: [
+        { x: 24, y: 560, w: 108, h: 24 },    // Bottom-left ledge
+        { x: 968, y: 560, w: 108, h: 24 },   // Bottom-right ledge
+        { x: 105, y: 372, w: 200, h: 16 },   // Left bell deck (Azure E)
+        { x: 795, y: 372, w: 200, h: 16 },   // Right bell deck (Octave C5)
+        { x: 430, y: 440, w: 240, h: 16 },   // Central lower bridge
+        { x: 310, y: 330, w: 150, h: 15, baseX: 310, moveX: 45, speed: 1.4 },  // Moving left deck
+        { x: 640, y: 330, w: 150, h: 15, baseX: 640, moveX: -45, speed: 1.4 }, // Moving right deck
+        { x: 350, y: 268, w: 160, h: 16 },   // Upper-left bell deck (Cobalt C)
+        { x: 590, y: 268, w: 160, h: 16 }    // Upper-right bell deck (Sapphire G)
+      ],
       bells: [
-        { x: 240, y: 185, r: 25, note: "C", color: "#4da6ff" },
-        { x: 450, y: 240, r: 25, note: "E", color: "#65d6ff" },
-        { x: 650, y: 240, r: 25, note: "G", color: "#79f2c0" },
-        { x: 860, y: 185, r: 25, note: "B", color: "#f6c177" }
+        { x: 205, y: 318, r: 24, note: "E", name: "Azure", color: "#65d6ff" },
+        { x: 430, y: 216, r: 24, note: "C", name: "Cobalt", color: "#4da6ff" },
+        { x: 670, y: 216, r: 24, note: "G", name: "Sapphire", color: "#79f2c0" },
+        { x: 895, y: 318, r: 24, note: "C5", name: "Octave", color: "#c084fc" }
       ],
       gates: [
         { x: 130, y: 455, w: 200, h: 16 },
+        { x: 455, y: 410, w: 190, h: 14 },
         { x: 770, y: 455, w: 200, h: 16 }
       ],
       walls: [
@@ -554,11 +574,12 @@
   }
 
   function isChutesBalanced() {
+    const targetA = state.def.targetA ?? 50;
+    const targetB = state.def.targetB ?? 50;
+    const tol = state.def.tolerance ?? 5;
     return (
-      state.chuteAPct >= 45 &&
-      state.chuteAPct <= 55 &&
-      state.chuteBPct >= 45 &&
-      state.chuteBPct <= 55
+      Math.abs(state.chuteAPct - targetA) <= tol &&
+      Math.abs(state.chuteBPct - targetB) <= tol
     );
   }
 
@@ -747,8 +768,8 @@
       gateAnim: 0, // 0 closed -> 1 open
       chuteA: 0,
       chuteB: 0,
-      chuteAPct: def.mode === "balance" ? 80 : 0,
-      chuteBPct: def.mode === "balance" ? 20 : 0,
+      chuteAPct: def.mode === "balance" ? (def.startA ?? 80) : 0,
+      chuteBPct: def.mode === "balance" ? (def.startB ?? 20) : 0,
       chordComplete: false,
       oreLeft: def.maxOre,
       tremorTimer: def.tremorInterval * 0.65,
@@ -826,13 +847,17 @@
       elMeterB.className = "meter-fill " + (balanced ? "full" : "warn");
 
       if (elCtrlFillA) {
+        const targetA = def.targetA ?? 50;
+        const targetB = def.targetB ?? 50;
+        const tol = def.tolerance ?? 5;
         elCtrlFillA.style.width = `${state.chuteAPct}%`;
         elCtrlFillB.style.width = `${state.chuteBPct}%`;
         elCtrlFillA.className = "ctrl-fill " + (balanced ? "balanced" : "warn");
         elCtrlFillB.className = "ctrl-fill " + (balanced ? "balanced" : "warn");
         elCtrlPctA.textContent = `${state.chuteAPct}%`;
         elCtrlPctB.textContent = `${state.chuteBPct}%`;
-        elChuteFeedback.textContent = balanced ? "BALANCED ✓ (45%–55%)" : "UNBALANCED! NEED 45%–55%";
+        const reqLabel = tol > 0 && targetA === 50 ? "45%–55%" : `A:${targetA}% / B:${targetB}%`;
+        elChuteFeedback.textContent = balanced ? `BALANCED ✓ (${reqLabel})` : `UNBALANCED! NEED ${reqLabel}`;
         elChuteFeedback.className = "chute-feedback" + (balanced ? " balanced" : "");
       }
     } else {
@@ -1489,8 +1514,15 @@
       }
     }
 
-    // Platform collisions (landing smoothly on top surfaces)
+    // Update moving platforms (Level 3+)
     const platforms = state.def.platforms || MINE_PLATFORMS;
+    for (const p of platforms) {
+      if (p.moveX) {
+        p.x = p.baseX + Math.sin(state.timeElapsed * (p.speed || 1.2)) * p.moveX;
+      }
+    }
+
+    // Platform collisions (landing smoothly on top surfaces)
     if (m.vy >= 0) {
       for (const p of platforms) {
         const withinX = m.x + m.w * 0.44 > p.x && m.x - m.w * 0.44 < p.x + p.w;
