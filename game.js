@@ -30,6 +30,7 @@
   const elOverlayStats = document.getElementById("overlay-stats");
   const elBtnRetry = document.getElementById("btn-overlay-retry");
   const elBtnNext = document.getElementById("btn-overlay-next");
+  const elBtnOverlayMenu = document.getElementById("btn-overlay-menu");
   const elFrontPage = document.getElementById("front-page");
   const elBtnPlay = document.getElementById("btn-play");
   const elBtnLevelSelect = document.getElementById("btn-level-select");
@@ -388,6 +389,13 @@
   // Game state & progression (initially only Level 1 is unlocked)
   let levelIndex = 0;
   let unlockedCount = Math.max(1, Math.min(LEVELS.length, Number(localStorage.getItem("cobalt_carillon_unlocked")) || 1));
+  let completedLevels = [];
+  try {
+    completedLevels = JSON.parse(localStorage.getItem("cobalt_carillon_completed") || "[]");
+    if (!Array.isArray(completedLevels)) completedLevels = [];
+  } catch {
+    completedLevels = [];
+  }
   let state = null;
   let lastTime = 0;
   let started = false;
@@ -396,13 +404,14 @@
 
   function saveProgress() {
     localStorage.setItem("cobalt_carillon_unlocked", String(unlockedCount));
+    localStorage.setItem("cobalt_carillon_completed", JSON.stringify(completedLevels));
   }
 
   function renderLevelGrid() {
     elLevelGrid.innerHTML = "";
     LEVELS.forEach((lvl, idx) => {
       const unlocked = idx < unlockedCount;
-      const completed = idx < unlockedCount - 1;
+      const completed = completedLevels.includes(idx);
       const btn = document.createElement("button");
       btn.className = "level-card" + (unlocked ? "" : " locked") + (completed ? " completed" : "");
       btn.disabled = !unlocked;
@@ -869,6 +878,10 @@
     loadLevel(levelIndex + 1);
   });
 
+  elBtnOverlayMenu.addEventListener("click", () => {
+    showFrontPage();
+  });
+
   // Collision helper: circle vs line segment
   function collideCircleSegment(ball, x1, y1, x2, y2, restitution = 0.72) {
     const dx = x2 - x1;
@@ -898,27 +911,38 @@
   function endGame(won, reason) {
     if (state.ended) return;
     state.ended = true;
-    if (won && levelIndex + 1 >= unlockedCount && unlockedCount < LEVELS.length) {
-      unlockedCount = levelIndex + 2;
+    if (won) {
+      if (!completedLevels.includes(levelIndex)) {
+        completedLevels.push(levelIndex);
+      }
+      if (levelIndex + 1 >= unlockedCount && unlockedCount < LEVELS.length) {
+        unlockedCount = levelIndex + 2;
+      }
       saveProgress();
     }
+    const extraStrikes = Math.max(0, state.bellStrikes - state.def.chord.length);
+    const score = won
+      ? Math.max(100, 1000 - extraStrikes * 50 - Math.floor(state.timeElapsed) * 5)
+      : 0;
+    const statusLabel = won ? "Cleared ✓" : "Incomplete";
     elOverlayTitle.textContent = won
       ? (levelIndex === 0
           ? "Level 1 Complete"
           : levelIndex === LEVELS.length - 1
           ? "Mine Mastered!"
-          : "Harmonic Balance Achieved")
+          : `Level ${levelIndex + 1} Complete`)
       : "Supply Imbalanced";
     elOverlayBody.textContent = reason;
-    elOverlayStats.innerHTML =
-      state.def.mode === "exit"
-        ? `<span>Sequence: <strong>${state.def.chord.join(" → ")}</strong></span>
-           <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>`
-        : `<span>Chute A: <strong>${state.chuteA}/${state.def.quota}</strong></span>
-           <span>Chute B: <strong>${state.chuteB}/${state.def.quota}</strong></span>
-           <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>`;
+    elOverlayStats.innerHTML = `
+      <span>Score: <strong>${score}</strong></span>
+      <span>Chord: <strong>${state.def.chord.join(" → ")}</strong></span>
+      <span>Status: <strong>${statusLabel}</strong></span>
+    `;
     elBtnNext.style.display = won ? "inline-block" : "none";
-    elBtnNext.textContent = levelIndex === LEVELS.length - 1 ? "Play Again" : "Next Level";
+    elBtnNext.textContent =
+      levelIndex === LEVELS.length - 1
+        ? "Play Again"
+        : `Continue to Level ${levelIndex + 2}`;
     elOverlay.classList.remove("hidden");
   }
 
