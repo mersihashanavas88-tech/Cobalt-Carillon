@@ -671,7 +671,27 @@
     if (state.def.mode !== "balance" || state.gateOpen) return;
     const orbsDone = !state.orbs || state.orbs.length === 0 || state.orbsCollected >= state.orbs.length;
     const stabDone = !state.stabilizers || state.stabilizers.length === 0 || state.stabilizersActive >= state.stabilizers.length;
-    if (state.chordComplete && isChutesBalanced() && orbsDone && stabDone) {
+
+    // Level 5 Guardian shield weakening when harmonic sequence is completed
+    if (state.guardian && state.chordComplete && state.guardian.shieldUp) {
+      state.guardian.shieldUp = false;
+      state.guardian.hp = Math.max(0, state.guardian.hp - 3);
+      state.guardian.hitFlash = 0.6;
+      state.guardian.stage = state.guardian.hp > 6 ? 1 : state.guardian.hp > 3 ? 2 : 3;
+      playChordFanfare(state.def.chord);
+      spawnRing(W / 2, 225, "#ff5b6e", 145);
+      state.popups.push({
+        x: W / 2,
+        y: 145,
+        text: "SHIELD WEAKENED! CLICK CORE WEAK POINTS",
+        color: "#f6c177",
+        life: 2.2,
+        maxLife: 2.2
+      });
+    }
+
+    const guardianDefeated = !state.guardian || state.guardian.hp <= 0;
+    if (state.chordComplete && isChutesBalanced() && orbsDone && stabDone && guardianDefeated) {
       state.gateOpen = true;
       playChordFanfare(state.def.chord);
       state.def.gates.forEach((g) => {
@@ -860,6 +880,9 @@
       orbs: (def.orbs || []).map((o) => ({ ...o, collected: false })),
       stabilizers: (def.stabilizers || []).map((s) => ({ ...s, active: false })),
       stabilizersActive: 0,
+      guardian: def.hasCore
+        ? { hp: 9, maxHp: 9, stage: 1, shieldUp: true, hitFlash: 0 }
+        : null,
       checkpoints: (def.checkpoints || []).map((c) => ({ ...c, active: false })),
       checkpoint: def.minerStart ? { ...def.minerStart } : { x: 550, y: 355 },
       fallingShards: [],
@@ -1050,6 +1073,28 @@
     if (!started || state.ended) return;
     ensureAudio();
     const pt = pointerToCanvas(e);
+
+    // Allow clicking on weakened Guardian Core weak points (Level 5)
+    if (state.guardian && !state.guardian.shieldUp && state.guardian.hp > 0) {
+      if (Math.hypot(pt.x - W / 2, pt.y - 225) <= 68) {
+        state.guardian.hp = Math.max(0, state.guardian.hp - 1);
+        state.guardian.hitFlash = 0.35;
+        state.guardian.stage = state.guardian.hp > 6 ? 1 : state.guardian.hp > 3 ? 2 : 3;
+        playBell("C6", 0.16);
+        spawnParticles(pt.x, pt.y, "#ff5b6e", 14, 170);
+        spawnRing(W / 2, 225, "#e879f9", 95);
+        state.popups.push({
+          x: W / 2,
+          y: 165,
+          text: `GUARDIAN HIT! ${state.guardian.hp}/${state.guardian.maxHp}`,
+          color: "#ff5b6e",
+          life: 1.0,
+          maxLife: 1.0
+        });
+        tryUnlockBalanceGate();
+        return;
+      }
+    }
 
     // Allow clicking directly on a cobalt-alloy bell when miner is nearby
     const m = state.miner;
@@ -1867,6 +1912,56 @@
       ctx.strokeStyle = "#e879f9";
       ctx.strokeRect(-22, -22, 44, 44);
       ctx.restore();
+
+      // Guardian protective shield, weak points & 9-EP health bar
+      if (state.guardian && state.guardian.hp > 0) {
+        const g = state.guardian;
+        if (g.hitFlash > 0) g.hitFlash = Math.max(0, g.hitFlash - 0.016);
+        ctx.save();
+        // Protective shield ring
+        ctx.strokeStyle = g.shieldUp ? "rgba(62, 166, 255, 0.85)" : "rgba(255, 91, 110, 0.6)";
+        ctx.lineWidth = g.shieldUp ? 5 : 2;
+        ctx.setLineDash(g.shieldUp ? [] : [10, 8]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing weak points when shield is weakened
+        if (!g.shieldUp) {
+          const t = performance.now() * 0.003;
+          for (let i = 0; i < 3; i++) {
+            const a = t + (i * Math.PI * 2) / 3;
+            const wx = cx + Math.cos(a) * 46;
+            const wy = cy + Math.sin(a) * 46;
+            ctx.fillStyle = "#ff5b6e";
+            ctx.shadowColor = "#ff5b6e";
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.arc(wx, wy, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+        }
+
+        // Guardian 9-EP health bar
+        const bw = 160;
+        ctx.fillStyle = "rgba(8, 15, 30, 0.88)";
+        ctx.fillRect(cx - bw / 2, cy - 82, bw, 12);
+        ctx.fillStyle = g.hitFlash > 0 ? "#ffffff" : g.shieldUp ? "#3ea6ff" : "#ff5b6e";
+        ctx.fillRect(cx - bw / 2 + 2, cy - 80, (bw - 4) * (g.hp / g.maxHp), 8);
+        ctx.strokeStyle = "rgba(255,255,255,0.4)";
+        ctx.strokeRect(cx - bw / 2, cy - 82, bw, 12);
+        ctx.fillStyle = "#eaf6ff";
+        ctx.font = "bold 10px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          `GUARDIAN • STAGE ${g.stage}/3 (${g.hp}/${g.maxHp} EP)`,
+          cx,
+          cy - 90
+        );
+        ctx.restore();
+      }
     }
 
     // Draw core stabilizers (Level 5)
