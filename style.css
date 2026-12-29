@@ -693,6 +693,108 @@ html, body {
   color: var(--text-dim);
 }
 
+/* Interactive Chute Transfer Controls (Level 2) */
+.chute-controls {
+  position: absolute;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(8, 15, 30, 0.92);
+  border: 1px solid var(--border-cobalt);
+  border-radius: 10px;
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 340px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+}
+
+.chute-controls.hidden {
+  display: none;
+}
+
+.chute-ctrl-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.ctrl-label {
+  width: 52px;
+  font-weight: 700;
+  color: var(--brass);
+}
+
+.ctrl-track {
+  flex: 1;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ctrl-fill {
+  height: 100%;
+  width: 50%;
+  background: linear-gradient(90deg, #1d70db, var(--cobalt-bright));
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.ctrl-fill.warn {
+  background: linear-gradient(90deg, #d97706, var(--danger));
+}
+
+.ctrl-fill.balanced {
+  background: linear-gradient(90deg, #10b981, var(--safe));
+}
+
+.ctrl-pct {
+  width: 34px;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.chute-ctrl-btns {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-transfer {
+  background: rgba(24, 42, 72, 0.95);
+  border: 1px solid var(--border-brass);
+  color: var(--brass);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-transfer:hover {
+  background: rgba(224, 169, 82, 0.2);
+  color: #fff;
+}
+
+.chute-feedback {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: var(--danger);
+}
+
+.chute-feedback.balanced {
+  color: var(--safe);
+}
+
 @media (max-width: 820px) {
   .game-shell {
     padding: 6px;

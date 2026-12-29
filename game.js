@@ -41,6 +41,14 @@
   const elHowToPlayOverlay = document.getElementById("how-to-play-overlay");
   const elBtnHowToBack = document.getElementById("btn-howto-back");
   const elHint = document.getElementById("canvas-hint");
+  const elChuteControls = document.getElementById("chute-controls");
+  const elCtrlFillA = document.getElementById("ctrl-fill-a");
+  const elCtrlFillB = document.getElementById("ctrl-fill-b");
+  const elCtrlPctA = document.getElementById("ctrl-pct-a");
+  const elCtrlPctB = document.getElementById("ctrl-pct-b");
+  const elChuteFeedback = document.getElementById("chute-feedback");
+  const elBtnAToB = document.getElementById("btn-a-to-b");
+  const elBtnBToA = document.getElementById("btn-b-to-a");
 
   // Audio synthesizer (Web Audio API)
   let audioCtx = null;
@@ -223,10 +231,11 @@
     },
     {
       name: "Level 2 — Echoing Vein",
+      mode: "balance",
       chord: ["C", "E", "G"],
       quota: 3,
       maxOre: 18,
-      chordDuration: 20,
+      chordDuration: 999,
       tremorInterval: 6.5,
       tremorDuration: 2.8,
       tremorStrength: 240,
@@ -544,6 +553,65 @@
     }
   }
 
+  function isChutesBalanced() {
+    return (
+      state.chuteAPct >= 45 &&
+      state.chuteAPct <= 55 &&
+      state.chuteBPct >= 45 &&
+      state.chuteBPct <= 55
+    );
+  }
+
+  function tryUnlockBalanceGate() {
+    if (state.def.mode !== "balance" || state.gateOpen) return;
+    if (state.chordComplete && isChutesBalanced()) {
+      state.gateOpen = true;
+      playChordFanfare(state.def.chord);
+      state.def.gates.forEach((g) => {
+        spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
+        spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+      });
+      state.popups.push({
+        x: W / 2,
+        y: 120,
+        text: "CHORD + BALANCE COMPLETE! GATES OPEN",
+        color: "#3de0a0",
+        life: 2.0,
+        maxLife: 2.0
+      });
+      updateHUD();
+      setTimeout(() => {
+        if (state && !state.ended && state.def.mode === "balance" && state.gateOpen) {
+          endGame(true, "You completed the C → E → G chord and balanced Chute A & B between 45% and 55%!");
+        }
+      }, 900);
+    }
+  }
+
+  elBtnAToB.addEventListener("click", () => {
+    if (!started || !state || state.ended || state.def.mode !== "balance") return;
+    ensureAudio();
+    const amount = Math.min(5, state.chuteAPct);
+    if (amount <= 0) return;
+    state.chuteAPct -= amount;
+    state.chuteBPct += amount;
+    playChuteTone(isChutesBalanced());
+    updateHUD();
+    tryUnlockBalanceGate();
+  });
+
+  elBtnBToA.addEventListener("click", () => {
+    if (!started || !state || state.ended || state.def.mode !== "balance") return;
+    ensureAudio();
+    const amount = Math.min(5, state.chuteBPct);
+    if (amount <= 0) return;
+    state.chuteBPct -= amount;
+    state.chuteAPct += amount;
+    playChuteTone(isChutesBalanced());
+    updateHUD();
+    tryUnlockBalanceGate();
+  });
+
   function strikeBell(b, swayImpulse = 4.5) {
     if (b.cooldown > 0) return;
     b.cooldown = 0.22;
@@ -575,20 +643,37 @@
         state.sequenceErrorTimer = 0;
 
         if (state.chordProgress >= state.def.chord.length) {
-          state.gateOpen = true;
-          playChordFanfare(state.def.chord);
-          state.def.gates.forEach((g) => {
-            spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
-            spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
-          });
-          state.popups.push({
-            x: W / 2,
-            y: 120,
-            text: "HARMONIC CHORD COMPLETE! GATES UNLOCKED",
-            color: "#3de0a0",
-            life: 2.0,
-            maxLife: 2.0
-          });
+          state.chordComplete = true;
+          if (state.def.mode === "balance") {
+            playChordFanfare(state.def.chord);
+            if (isChutesBalanced()) {
+              tryUnlockBalanceGate();
+            } else {
+              state.popups.push({
+                x: W / 2,
+                y: 120,
+                text: "CHORD COMPLETE! NOW BALANCE CHUTES (45%–55%)",
+                color: "#e0a952",
+                life: 2.2,
+                maxLife: 2.2
+              });
+            }
+          } else {
+            state.gateOpen = true;
+            playChordFanfare(state.def.chord);
+            state.def.gates.forEach((g) => {
+              spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
+              spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+            });
+            state.popups.push({
+              x: W / 2,
+              y: 120,
+              text: "HARMONIC CHORD COMPLETE! GATES UNLOCKED",
+              color: "#3de0a0",
+              life: 2.0,
+              maxLife: 2.0
+            });
+          }
         } else {
           state.popups.push({
             x: b.x,
@@ -658,6 +743,9 @@
       gateAnim: 0, // 0 closed -> 1 open
       chuteA: 0,
       chuteB: 0,
+      chuteAPct: def.mode === "balance" ? 80 : 0,
+      chuteBPct: def.mode === "balance" ? 20 : 0,
+      chordComplete: false,
       oreLeft: def.maxOre,
       tremorTimer: def.tremorInterval * 0.65,
       tremorState: "calm", // calm | warning | active
@@ -718,17 +806,43 @@
       elGateStatus.textContent = `SEQ ${state.chordProgress}/${def.chord.length} — NEXT: ${nextNote}`;
     }
 
-    // Chute meters
-    const pctA = Math.min(100, (state.chuteA / def.quota) * 100);
-    const pctB = Math.min(100, (state.chuteB / def.quota) * 100);
-    elMeterA.style.width = `${pctA}%`;
-    elMeterB.style.width = `${pctB}%`;
-    elCountA.textContent = `${state.chuteA}/${def.quota}`;
-    elCountB.textContent = `${state.chuteB}/${def.quota}`;
+    // Chute meters & interactive Level 2 balance controls
+    const isBalanceMode = def.mode === "balance";
+    if (elChuteControls) {
+      elChuteControls.classList.toggle("hidden", !isBalanceMode || !started);
+    }
 
-    const diff = state.chuteA - state.chuteB;
-    elMeterA.className = "meter-fill" + (state.chuteA >= def.quota ? " full" : "") + (diff >= 2 ? " warn" : "");
-    elMeterB.className = "meter-fill" + (state.chuteB >= def.quota ? " full" : "") + (diff <= -2 ? " warn" : "");
+    if (isBalanceMode) {
+      const balanced = isChutesBalanced();
+      elMeterA.style.width = `${state.chuteAPct}%`;
+      elMeterB.style.width = `${state.chuteBPct}%`;
+      elCountA.textContent = `${state.chuteAPct}%`;
+      elCountB.textContent = `${state.chuteBPct}%`;
+      elMeterA.className = "meter-fill " + (balanced ? "full" : "warn");
+      elMeterB.className = "meter-fill " + (balanced ? "full" : "warn");
+
+      if (elCtrlFillA) {
+        elCtrlFillA.style.width = `${state.chuteAPct}%`;
+        elCtrlFillB.style.width = `${state.chuteBPct}%`;
+        elCtrlFillA.className = "ctrl-fill " + (balanced ? "balanced" : "warn");
+        elCtrlFillB.className = "ctrl-fill " + (balanced ? "balanced" : "warn");
+        elCtrlPctA.textContent = `${state.chuteAPct}%`;
+        elCtrlPctB.textContent = `${state.chuteBPct}%`;
+        elChuteFeedback.textContent = balanced ? "BALANCED ✓ (45%–55%)" : "UNBALANCED! NEED 45%–55%";
+        elChuteFeedback.className = "chute-feedback" + (balanced ? " balanced" : "");
+      }
+    } else {
+      const pctA = Math.min(100, (state.chuteA / Math.max(1, def.quota)) * 100);
+      const pctB = Math.min(100, (state.chuteB / Math.max(1, def.quota)) * 100);
+      elMeterA.style.width = `${pctA}%`;
+      elMeterB.style.width = `${pctB}%`;
+      elCountA.textContent = `${state.chuteA}/${def.quota}`;
+      elCountB.textContent = `${state.chuteB}/${def.quota}`;
+
+      const diff = state.chuteA - state.chuteB;
+      elMeterA.className = "meter-fill" + (state.chuteA >= def.quota ? " full" : "") + (diff >= 2 ? " warn" : "");
+      elMeterB.className = "meter-fill" + (state.chuteB >= def.quota ? " full" : "") + (diff <= -2 ? " warn" : "");
+    }
 
     // Tremor indicator & HUD mode visibility
     const isExitMode = def.mode === "exit";

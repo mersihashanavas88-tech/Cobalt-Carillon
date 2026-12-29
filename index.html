@@ -62,6 +62,25 @@
         A/D or Arrows: Move &bull; Space: Jump &bull; E: Interact (strike bells / drop ore) &bull; R: Restart
       </div>
 
+      <!-- Interactive Chute Transfer Controls (Level 2) -->
+      <div class="chute-controls hidden" id="chute-controls">
+        <div class="chute-ctrl-bar">
+          <span class="ctrl-label">Chute A</span>
+          <div class="ctrl-track"><div class="ctrl-fill" id="ctrl-fill-a"></div></div>
+          <span class="ctrl-pct" id="ctrl-pct-a">80%</span>
+        </div>
+        <div class="chute-ctrl-btns">
+          <button id="btn-b-to-a" class="btn-transfer" title="Transfer 5% from Chute B to Chute A">◀ B → A (5%)</button>
+          <span class="chute-feedback" id="chute-feedback">UNBALANCED</span>
+          <button id="btn-a-to-b" class="btn-transfer" title="Transfer 5% from Chute A to Chute B">A → B (5%) ▶</button>
+        </div>
+        <div class="chute-ctrl-bar">
+          <span class="ctrl-label">Chute B</span>
+          <div class="ctrl-track"><div class="ctrl-fill" id="ctrl-fill-b"></div></div>
+          <span class="ctrl-pct" id="ctrl-pct-b">20%</span>
+        </div>
+      </div>
+
       <div class="overlay hidden" id="overlay">
         <div class="overlay-card">
           <h2 id="overlay-title">Level Complete</h2>
