@@ -391,11 +391,144 @@
     elFrontPage.classList.remove("hidden");
   }
 
+  // Ambient mine crystal clusters & lanterns (single-screen environment)
+  const BG_CRYSTALS = [
+    { x: 64, y: 548, h: 48, w: 18, tilt: -0.22 },
+    { x: 86, y: 552, h: 34, w: 14, tilt: 0.18 },
+    { x: 1030, y: 548, h: 52, w: 20, tilt: 0.24 },
+    { x: 1004, y: 552, h: 36, w: 14, tilt: -0.15 },
+    { x: 68, y: 170, h: 32, w: 12, tilt: 0.35 },
+    { x: 1034, y: 165, h: 34, w: 13, tilt: -0.32 }
+  ];
+
+  const LANTERNS = [
+    { x: 190, y: 105 },
+    { x: 550, y: 92 },
+    { x: 910, y: 105 },
+    { x: 350, y: 420 },
+    { x: 750, y: 420 }
+  ];
+
+  // Solid single-screen mine platforms for the playable miner
+  const MINE_PLATFORMS = [
+    { x: 24, y: 560, w: 132, h: 24 },    // Bottom-left bedrock ledge
+    { x: 944, y: 560, w: 132, h: 24 },   // Bottom-right bedrock ledge
+    { x: 345, y: 560, w: 96, h: 22 },    // Inner-left ledge
+    { x: 659, y: 560, w: 96, h: 22 },    // Inner-right ledge
+    { x: 110, y: 415, w: 230, h: 16 },   // Mid-low left steel deck
+    { x: 760, y: 415, w: 230, h: 16 },   // Mid-low right steel deck
+    { x: 430, y: 390, w: 240, h: 16 },   // Center steel bridge
+    { x: 215, y: 278, w: 220, h: 15 },   // Upper-left catwalk
+    { x: 665, y: 278, w: 220, h: 15 },   // Upper-right catwalk
+    { x: 460, y: 185, w: 180, h: 14 }    // Top hopper gantry
+  ];
+
+  // Keyboard input state for smooth miner movement
+  const keys = { left: false, right: false, jump: false };
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (code === "KeyA" || code === "ArrowLeft") keys.left = true;
+    if (code === "KeyD" || code === "ArrowRight") keys.right = true;
+    if (code === "Space" || code === "KeyW" || code === "ArrowUp") {
+      if (!started) return;
+      e.preventDefault();
+      if (state && state.miner && state.miner.onGround) {
+        state.miner.vy = -495;
+        state.miner.onGround = false;
+        spawnParticles(state.miner.x, state.miner.y + state.miner.h / 2, "#8ad3ff", 5, 75);
+      }
+    }
+    if (code === "KeyE" && started && state && !state.ended) {
+      interactWithWorld();
+    }
+    if (code === "KeyR" && started) {
+      loadLevel(levelIndex);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    const code = e.code;
+    if (code === "KeyA" || code === "ArrowLeft") keys.left = false;
+    if (code === "KeyD" || code === "ArrowRight") keys.right = false;
+  });
+
+  function interactWithWorld() {
+    const m = state.miner;
+    if (!m) return;
+    ensureAudio();
+
+    // 1. Check nearby tunnel bells
+    let interacted = false;
+    for (const b of state.bells) {
+      const dist = Math.hypot(m.x - b.x, m.y - b.y);
+      if (dist < b.r + 58) {
+        strikeBell(b, m.facing * 5.6);
+        interacted = true;
+        break;
+      }
+    }
+
+    // 2. Check nearby overhead hopper
+    if (!interacted) {
+      const distHopper = Math.hypot(m.x - HOPPER.x, m.y - HOPPER.y);
+      if (distHopper < 165 && state.oreLeft > 0) {
+        launchOre(m.facing * 120, 60);
+        interacted = true;
+      }
+    }
+
+    // 3. Feedback pulse if nothing directly in range
+    if (!interacted) {
+      spawnRing(m.x, m.y, "#8ad3ff", 55);
+    }
+  }
+
+  function strikeBell(b, swayImpulse = 4.5) {
+    if (b.cooldown > 0) return;
+    b.cooldown = 0.22;
+    b.glow = 1;
+    b.swayVel += swayImpulse;
+    state.bellStrikes++;
+    playBell(b.note);
+    spawnRing(b.x, b.y, b.color, 110);
+    spawnParticles(b.x, b.y, b.color, 12, 160);
+
+    if (!state.gateOpen && b.note in state.noteTimers) {
+      state.noteTimers[b.note] = state.def.chordDuration;
+      const allLit = state.def.chord.every((n) => state.noteTimers[n] > 0);
+      if (allLit) {
+        state.gateOpen = true;
+        playChordFanfare(state.def.chord);
+        state.def.gates.forEach((g) => {
+          spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
+          spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+        });
+      }
+      updateHUD();
+    }
+  }
+
+  function createMiner() {
+    return {
+      x: 550,
+      y: 355,
+      w: 26,
+      h: 40,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: false,
+      walkCycle: 0
+    };
+  }
+
   function loadLevel(idx) {
     levelIndex = idx % LEVELS.length;
     const def = LEVELS[levelIndex];
     state = {
       def,
+      miner: createMiner(),
       ores: [],
       particles: [],
       rings: [],
@@ -671,6 +804,9 @@
 
     state.timeElapsed += dt;
 
+    // Update playable miner movement, gravity, platform collisions & world bounds
+    updateMiner(dt);
+
     // Update note decay timers
     if (!state.gateOpen) {
       let changed = false;
@@ -791,27 +927,7 @@
           }
 
           if (b.cooldown <= 0) {
-            b.cooldown = 0.22;
-            b.glow = 1;
-            b.swayVel += (o.vx > 0 ? 1 : -1) * 5.2;
-            state.bellStrikes++;
-            playBell(b.note);
-            spawnRing(b.x, b.y, b.color, 110);
-            spawnParticles(b.x + nx * b.r, b.y + ny * b.r, b.color, 10, 150);
-
-            if (!state.gateOpen && b.note in state.noteTimers) {
-              state.noteTimers[b.note] = state.def.chordDuration;
-              const allLit = state.def.chord.every((n) => state.noteTimers[n] > 0);
-              if (allLit) {
-                state.gateOpen = true;
-                playChordFanfare(state.def.chord);
-                state.def.gates.forEach((g) => {
-                  spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
-                  spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
-                });
-              }
-              updateHUD();
-            }
+            strikeBell(b, (o.vx > 0 ? 1 : -1) * 5.2);
           }
         }
       });
@@ -914,6 +1030,90 @@
     ctx.lineWidth = 2;
     ctx.strokeRect(24, 20, W - 48, H - 20);
 
+    // Metallic mine support structures (vertical steel I-beams & cross braces)
+    ctx.fillStyle = "rgba(38, 52, 78, 0.55)";
+    [135, 965].forEach((bx) => {
+      ctx.fillRect(bx - 10, 20, 20, H - 20);
+      ctx.strokeStyle = "rgba(198, 152, 74, 0.28)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 10, 20, 20, H - 20);
+      for (let ry = 55; ry < H; ry += 60) {
+        ctx.beginPath();
+        ctx.moveTo(bx - 9, ry);
+        ctx.lineTo(bx + 9, ry + 26);
+        ctx.stroke();
+      }
+    });
+
+    // Overhead steel gantry beam
+    ctx.fillStyle = "#1b2842";
+    ctx.fillRect(24, 18, W - 48, 12);
+    ctx.strokeStyle = "rgba(224, 169, 82, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(24, 30);
+    ctx.lineTo(W - 24, 30);
+    ctx.stroke();
+
+    // Underground stalactites along ceiling
+    ctx.fillStyle = "#0c1424";
+    for (let sx = 60; sx < W - 40; sx += 95) {
+      const sh = 18 + ((sx * 17) % 26);
+      ctx.beginPath();
+      ctx.moveTo(sx - 20, 20);
+      ctx.lineTo(sx, 20 + sh);
+      ctx.lineTo(sx + 20, 20);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Warm flickering mine lanterns
+    const flicker = 0.92 + Math.sin(performance.now() * 0.008) * 0.08;
+    LANTERNS.forEach((l) => {
+      const lg = ctx.createRadialGradient(l.x, l.y, 4, l.x, l.y, 130 * flicker);
+      lg.addColorStop(0, "rgba(255, 198, 105, 0.24)");
+      lg.addColorStop(0.45, "rgba(224, 145, 58, 0.08)");
+      lg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(l.x, l.y, 130 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffd98a";
+      ctx.beginPath();
+      ctx.arc(l.x, l.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Glowing cobalt crystal clusters
+    BG_CRYSTALS.forEach((c) => {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.tilt);
+      const glow = ctx.createRadialGradient(0, -c.h * 0.5, 2, 0, -c.h * 0.5, c.h * 1.1);
+      glow.addColorStop(0, "rgba(90, 195, 255, 0.35)");
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, -c.h * 0.5, c.h * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      const cg = ctx.createLinearGradient(0, -c.h, 0, 0);
+      cg.addColorStop(0, "#b8eaff");
+      cg.addColorStop(0.45, "#2f93ff");
+      cg.addColorStop(1, "#0d3575");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(0, -c.h);
+      ctx.lineTo(c.w * 0.5, -c.h * 0.3);
+      ctx.lineTo(c.w * 0.35, 0);
+      ctx.lineTo(-c.w * 0.35, 0);
+      ctx.lineTo(-c.w * 0.5, -c.h * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
     // Floating dust motes
     dust.forEach((d) => {
       ctx.fillStyle = `rgba(138, 211, 255, ${d.alpha})`;
@@ -921,6 +1121,198 @@
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
     });
+  }
+
+  function updateMiner(dt) {
+    const m = state.miner;
+    if (!m) return;
+
+    const accel = m.onGround ? 1800 : 1200;
+    const maxSpeed = 290;
+    const friction = m.onGround ? 0.82 : 0.94;
+
+    if (keys.left) {
+      m.vx -= accel * dt;
+      m.facing = -1;
+    } else if (keys.right) {
+      m.vx += accel * dt;
+      m.facing = 1;
+    } else {
+      m.vx *= friction;
+    }
+
+    m.vx = Math.max(-maxSpeed, Math.min(maxSpeed, m.vx));
+    if (Math.abs(m.vx) < 4) m.vx = 0;
+
+    // Gravity
+    const prevBottom = m.y + m.h / 2;
+    m.vy += 1180 * dt;
+    m.vy = Math.min(m.vy, 760);
+
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    m.onGround = false;
+
+    // World boundaries
+    if (m.x - m.w / 2 < 24) {
+      m.x = 24 + m.w / 2;
+      m.vx = 0;
+    } else if (m.x + m.w / 2 > W - 24) {
+      m.x = W - 24 - m.w / 2;
+      m.vx = 0;
+    }
+    if (m.y - m.h / 2 < 20) {
+      m.y = 20 + m.h / 2;
+      m.vy = 0;
+    }
+
+    // Platform collisions (landing smoothly on top surfaces)
+    if (m.vy >= 0) {
+      for (const p of MINE_PLATFORMS) {
+        const withinX = m.x + m.w * 0.42 > p.x && m.x - m.w * 0.42 < p.x + p.w;
+        const bottom = m.y + m.h / 2;
+        if (withinX && prevBottom <= p.y + 8 && bottom >= p.y) {
+          m.y = p.y - m.h / 2;
+          m.vy = 0;
+          m.onGround = true;
+          break;
+        }
+      }
+    }
+
+    // Floor safety respawn on central bridge if falling into pit
+    if (m.y > H + 30) {
+      m.x = 550;
+      m.y = 355;
+      m.vx = 0;
+      m.vy = 0;
+      spawnRing(m.x, m.y, "#8ad3ff", 65);
+    }
+
+    if (m.onGround && Math.abs(m.vx) > 20) {
+      m.walkCycle += dt * Math.abs(m.vx) * 0.065;
+    } else {
+      m.walkCycle = 0;
+    }
+  }
+
+  function drawPlatforms() {
+    MINE_PLATFORMS.forEach((p) => {
+      // Deck body
+      ctx.fillStyle = "#23334f";
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+
+      // Top metallic trim
+      ctx.fillStyle = "#3e5885";
+      ctx.fillRect(p.x, p.y, p.w, 4);
+
+      // Brass border
+      ctx.strokeStyle = "rgba(224, 169, 82, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(p.x, p.y, p.w, p.h);
+
+      // Rivets
+      ctx.fillStyle = "rgba(224, 169, 82, 0.65)";
+      for (let rx = p.x + 12; rx < p.x + p.w - 8; rx += 32) {
+        ctx.beginPath();
+        ctx.arc(rx, p.y + p.h * 0.58, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  function drawMiner() {
+    const m = state.miner;
+    if (!m) return;
+
+    const bob = m.onGround ? Math.abs(Math.sin(m.walkCycle)) * 2.5 : 0;
+
+    // Headlamp light cone
+    ctx.save();
+    ctx.translate(m.x + m.facing * 8, m.y - 10 - bob);
+    const beamGrad = ctx.createRadialGradient(0, 0, 4, m.facing * 95, 0, 120);
+    beamGrad.addColorStop(0, "rgba(255, 236, 175, 0.30)");
+    beamGrad.addColorStop(1, "rgba(255, 236, 175, 0)");
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.lineTo(m.facing * 155, -52);
+    ctx.lineTo(m.facing * 155, 52);
+    ctx.lineTo(0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(m.x, m.y - bob);
+
+    // Cobalt backpack
+    ctx.fillStyle = "#1d63b8";
+    ctx.strokeStyle = "#8ad3ff";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-m.facing * 12 - 4, -8, 8, 16);
+    ctx.strokeRect(-m.facing * 12 - 4, -8, 8, 16);
+
+    // Body / miner suit
+    ctx.fillStyle = "#2d3f5e";
+    ctx.fillRect(-9, -6, 18, 20);
+    ctx.fillStyle = "#e0a952";
+    ctx.fillRect(-9, 1, 18, 4); // utility belt
+
+    // Legs (animated)
+    const swing = m.onGround ? Math.sin(m.walkCycle) * 4 : 3;
+    ctx.fillStyle = "#1a2538";
+    ctx.fillRect(-7 + swing * 0.4, 14, 6, 8);
+    ctx.fillRect(1 - swing * 0.4, 14, 6, 8);
+
+    // Head
+    ctx.fillStyle = "#f2c6a0";
+    ctx.beginPath();
+    ctx.arc(0, -11, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hardhat helmet
+    ctx.fillStyle = "#e0a952";
+    ctx.beginPath();
+    ctx.arc(0, -13, 9.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(-11, -13, 22, 3);
+
+    // Glowing headlamp bulb
+    ctx.fillStyle = "#fff5cc";
+    ctx.shadowColor = "#ffd966";
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(m.facing * 6, -16, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+
+    // [E] interact prompt near closest bell or hopper
+    let promptTarget = null;
+    for (const b of state.bells) {
+      if (Math.hypot(m.x - b.x, m.y - b.y) < b.r + 58) {
+        promptTarget = { x: b.x, y: b.y - b.r - 22, text: "[E] RING" };
+        break;
+      }
+    }
+    if (!promptTarget && Math.hypot(m.x - HOPPER.x, m.y - HOPPER.y) < 165 && state.oreLeft > 0) {
+      promptTarget = { x: HOPPER.x, y: HOPPER.y + 42, text: "[E] DROP ORE" };
+    }
+    if (promptTarget) {
+      ctx.fillStyle = "rgba(8, 16, 32, 0.88)";
+      ctx.strokeStyle = "#8ad3ff";
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(promptTarget.x - 42, promptTarget.y - 12, 84, 22);
+      ctx.strokeRect(promptTarget.x - 42, promptTarget.y - 12, 84, 22);
+      ctx.fillStyle = "#e8f6ff";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(promptTarget.text, promptTarget.x, promptTarget.y - 1);
+    }
   }
 
   function drawMagnets() {
@@ -1195,10 +1587,12 @@
 
     drawBackground();
     drawMagnets();
+    drawPlatforms();
     drawChutesAndHazards();
     drawWallsAndGates();
     drawBells();
     drawHopperAndAim();
+    drawMiner();
     drawOresAndEffects();
 
     ctx.restore();
