@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cobalt Carillon</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <header class="hud-bar">
+      <div class="brand">
+        <span class="brand-gem" aria-hidden="true"></span>
+        <div>
+          <h1>COBALT CARILLON</h1>
+          <p class="subtitle" id="level-name">Level 1 — Deep-Crust Drift</p>
+        </div>
+      </div>
+
+      <div class="hud-group chord-panel">
+        <span class="hud-label">HARMONIC CHORD</span>
+        <div class="chord-slots" id="chord-slots"></div>
+        <span class="gate-status" id="gate-status">GATE LOCKED</span>
+      </div>
+
+      <div class="hud-group balance-panel">
+        <span class="hud-label">CHUTE BALANCE</span>
+        <div class="balance-meters">
+          <div class="chute-stat">
+            <span class="chute-tag">A</span>
+            <div class="meter-track"><div class="meter-fill" id="meter-a"></div></div>
+            <span class="chute-count" id="count-a">0/3</span>
+          </div>
+          <div class="chute-stat">
+            <span class="chute-tag">B</span>
+            <div class="meter-track"><div class="meter-fill" id="meter-b"></div></div>
+            <span class="chute-count" id="count-b">0/3</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group tremor-panel">
+        <span class="hud-label">MAGNETIC TREMOR</span>
+        <div class="tremor-indicator" id="tremor-indicator">
+          <span class="tremor-dot"></span>
+          <span id="tremor-text">CALM</span>
+        </div>
+        <div class="ore-supply">ORE LEFT: <strong id="ore-left">10</strong></div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-audio" class="btn-icon" title="Toggle Sound">SFX ON</button>
+        <button id="btn-reset" class="btn-icon" title="Reset Level">RESET</button>
+      </div>
+    </header>
+
+    <main class="canvas-stage">
+      <canvas id="gameCanvas" width="1100" height="620"></canvas>
+
+      <div class="canvas-hint" id="canvas-hint">
+        Drag from the top hopper to aim &amp; launch cobalt ore. Strike the bells to form the chord and unlock the acoustic gate!
+      </div>
+
+      <div class="overlay hidden" id="overlay">
+        <div class="overlay-card">
+          <h2 id="overlay-title">Level Complete</h2>
+          <p id="overlay-body">Harmonic resonance achieved and supply chutes balanced.</p>
+          <div class="overlay-stats" id="overlay-stats"></div>
+          <div class="overlay-buttons">
+            <button id="btn-overlay-retry" class="btn-secondary">Replay</button>
+            <button id="btn-overlay-next" class="btn-primary">Next Level</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay" id="start-overlay">
+        <div class="overlay-card start-card">
+          <div class="start-crest"></div>
+          <h2>COBALT CARILLON</h2>
+          <p class="start-desc">
+            Deep inside the cobalt mines, launch ore spheres from the overhead hopper.
+            <strong>Strike tunnel bells</strong> to build harmonic chords,
+            <strong>unlock acoustic gates</strong>, and <strong>balance both output chutes</strong>
+            while avoiding pulsing <strong>magnetic ore tremors</strong>.
+          </p>
+          <ul class="start-tips">
+            <li><strong>Aim &amp; Launch:</strong> Click &amp; drag inside the cavern (release to fire).</li>
+            <li><strong>Chord Lock:</strong> Ring all target notes before their glow fades to open the gate.</li>
+            <li><strong>Balance Rule:</strong> Fill Chute A &amp; B to quota without skewing them apart.</li>
+          </ul>
+          <button id="btn-start" class="btn-primary">Enter the Mine</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

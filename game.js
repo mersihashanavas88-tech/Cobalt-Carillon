@@ -1,0 +1,1067 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // Logical coordinate system
+  const W = 1100;
+  const H = 620;
+  const GRAVITY = 560;
+  const ORE_RADIUS = 13;
+  const HOPPER = { x: W / 2, y: 46 };
+  const LAUNCH_SPEED_MAX = 720;
+
+  // DOM refs
+  const elLevelName = document.getElementById("level-name");
+  const elChordSlots = document.getElementById("chord-slots");
+  const elGateStatus = document.getElementById("gate-status");
+  const elMeterA = document.getElementById("meter-a");
+  const elMeterB = document.getElementById("meter-b");
+  const elCountA = document.getElementById("count-a");
+  const elCountB = document.getElementById("count-b");
+  const elTremorInd = document.getElementById("tremor-indicator");
+  const elTremorText = document.getElementById("tremor-text");
+  const elOreLeft = document.getElementById("ore-left");
+  const elBtnAudio = document.getElementById("btn-audio");
+  const elBtnReset = document.getElementById("btn-reset");
+  const elOverlay = document.getElementById("overlay");
+  const elOverlayTitle = document.getElementById("overlay-title");
+  const elOverlayBody = document.getElementById("overlay-body");
+  const elOverlayStats = document.getElementById("overlay-stats");
+  const elBtnRetry = document.getElementById("btn-overlay-retry");
+  const elBtnNext = document.getElementById("btn-overlay-next");
+  const elStartOverlay = document.getElementById("start-overlay");
+  const elBtnStart = document.getElementById("btn-start");
+  const elHint = document.getElementById("canvas-hint");
+
+  // Audio synthesizer (Web Audio API)
+  let audioCtx = null;
+  let audioEnabled = true;
+
+  const NOTE_FREQS = {
+    A: 220.0,
+    B: 246.94,
+    C: 261.63,
+    D: 293.66,
+    E: 329.63,
+    F: 349.23,
+    G: 392.0,
+    "C5": 523.25
+  };
+
+  function ensureAudio() {
+    if (!audioEnabled) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playBell(note, volume = 0.24) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const baseFreq = NOTE_FREQS[note] || 329.63;
+    const now = ac.currentTime;
+
+    // Fundamental + harmonic overtones for metallic tunnel bell
+    const ratios = [1, 2.01, 2.98, 4.1];
+    const amps = [1.0, 0.45, 0.22, 0.1];
+    const decays = [1.5, 1.0, 0.7, 0.4];
+
+    ratios.forEach((r, i) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(baseFreq * r, now);
+      gain.gain.setValueAtTime(volume * amps[i], now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + decays[i]);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + decays[i] + 0.05);
+    });
+  }
+
+  function playChordFanfare(notes) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    notes.forEach((note, idx) => {
+      setTimeout(() => playBell(note, 0.18), idx * 70);
+    });
+  }
+
+  function playChuteTone(isSuccess) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(isSuccess ? 392 : 130, now);
+    osc.frequency.exponentialRampToValueAtTime(isSuccess ? 659 : 70, now + 0.22);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  function playTremorRumble() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(52, now);
+    osc.frequency.linearRampToValueAtTime(38, now + 0.6);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    const filter = ac.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 140;
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.68);
+  }
+
+  // Levels definition
+  const LEVELS = [
+    {
+      name: "Level 1 — Deep-Crust Drift",
+      chord: ["C", "E", "G"],
+      quota: 2,
+      maxOre: 14,
+      chordDuration: 18,
+      tremorInterval: 9.5,
+      tremorDuration: 2.6,
+      tremorStrength: 180,
+      bells: [
+        { x: 340, y: 215, r: 28, note: "C", color: "#4da6ff" },
+        { x: 550, y: 245, r: 28, note: "E", color: "#65d6ff" },
+        { x: 760, y: 215, r: 28, note: "G", color: "#79f2c0" }
+      ],
+      gates: [
+        { x: 165, y: 465, w: 180, h: 16 },
+        { x: 755, y: 465, w: 180, h: 16 }
+      ],
+      walls: [
+        // Central divider above hazard
+        { x1: 485, y1: 445, x2: 615, y2: 445 },
+        // Outer angled guides into chutes
+        { x1: 40, y1: 350, x2: 160, y2: 465 },
+        { x1: 1060, y1: 350, x2: 940, y2: 465 }
+      ],
+      magnets: [
+        { x: 550, y: 390, radius: 190 }
+      ],
+      chutes: {
+        A: { x: 155, y: 545, w: 190, h: 68 },
+        B: { x: 755, y: 545, w: 190, h: 68 }
+      },
+      hazards: [
+        { x: 440, y: 575, w: 220, h: 45 }
+      ]
+    },
+    {
+      name: "Level 2 — Echoing Vein",
+      chord: ["A", "C", "E"],
+      quota: 3,
+      maxOre: 16,
+      chordDuration: 16,
+      tremorInterval: 7.5,
+      tremorDuration: 2.9,
+      tremorStrength: 230,
+      bells: [
+        { x: 255, y: 200, r: 26, note: "A", color: "#a78bfa" },
+        { x: 550, y: 175, r: 26, note: "C", color: "#4da6ff" },
+        { x: 845, y: 200, r: 26, note: "E", color: "#65d6ff" },
+        { x: 410, y: 325, r: 22, note: "A", color: "#a78bfa" },
+        { x: 690, y: 325, r: 22, note: "E", color: "#65d6ff" }
+      ],
+      gates: [
+        { x: 140, y: 455, w: 210, h: 16 },
+        { x: 750, y: 455, w: 210, h: 16 }
+      ],
+      walls: [
+        { x1: 420, y1: 250, x2: 495, y2: 295 },
+        { x1: 680, y1: 250, x2: 605, y2: 295 },
+        { x1: 465, y1: 440, x2: 635, y2: 440 },
+        { x1: 35, y1: 340, x2: 140, y2: 455 },
+        { x1: 1065, y1: 340, x2: 960, y2: 455 }
+      ],
+      magnets: [
+        { x: 330, y: 390, radius: 170 },
+        { x: 770, y: 390, radius: 170 }
+      ],
+      chutes: {
+        A: { x: 140, y: 545, w: 210, h: 68 },
+        B: { x: 750, y: 545, w: 210, h: 68 }
+      },
+      hazards: [
+        { x: 430, y: 575, w: 240, h: 45 }
+      ]
+    },
+    {
+      name: "Level 3 — Grand Cobalt Carillon",
+      chord: ["C", "E", "G", "B"],
+      quota: 3,
+      maxOre: 20,
+      chordDuration: 15,
+      tremorInterval: 6.5,
+      tremorDuration: 3.0,
+      tremorStrength: 270,
+      bells: [
+        { x: 240, y: 185, r: 25, note: "C", color: "#4da6ff" },
+        { x: 450, y: 240, r: 25, note: "E", color: "#65d6ff" },
+        { x: 650, y: 240, r: 25, note: "G", color: "#79f2c0" },
+        { x: 860, y: 185, r: 25, note: "B", color: "#f6c177" }
+      ],
+      gates: [
+        { x: 130, y: 455, w: 200, h: 16 },
+        { x: 770, y: 455, w: 200, h: 16 }
+      ],
+      walls: [
+        { x1: 525, y1: 145, x2: 575, y2: 145 },
+        { x1: 295, y1: 315, x2: 395, y2: 350 },
+        { x1: 805, y1: 315, x2: 705, y2: 350 },
+        { x1: 455, y1: 450, x2: 645, y2: 450 },
+        { x1: 30, y1: 325, x2: 130, y2: 455 },
+        { x1: 1070, y1: 325, x2: 970, y2: 455 }
+      ],
+      magnets: [
+        { x: 550, y: 360, radius: 220 }
+      ],
+      chutes: {
+        A: { x: 130, y: 545, w: 200, h: 68 },
+        B: { x: 770, y: 545, w: 200, h: 68 }
+      },
+      hazards: [
+        { x: 405, y: 575, w: 290, h: 45 }
+      ]
+    }
+  ];
+
+  // Background ambient dust & crystals
+  const dust = Array.from({ length: 48 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 1 + Math.random() * 2,
+    vy: -8 - Math.random() * 14,
+    alpha: 0.15 + Math.random() * 0.4
+  }));
+
+  // Game state
+  let levelIndex = 0;
+  let state = null;
+  let lastTime = 0;
+  let started = false;
+  let isAiming = false;
+  let aimPoint = { x: HOPPER.x, y: HOPPER.y + 120 };
+
+  function loadLevel(idx) {
+    levelIndex = idx % LEVELS.length;
+    const def = LEVELS[levelIndex];
+    state = {
+      def,
+      ores: [],
+      particles: [],
+      rings: [],
+      bells: def.bells.map((b) => ({
+        ...b,
+        glow: 0,
+        swayAngle: 0,
+        swayVel: 0,
+        cooldown: 0
+      })),
+      noteTimers: Object.fromEntries(def.chord.map((n) => [n, 0])),
+      gateOpen: false,
+      gateAnim: 0, // 0 closed -> 1 open
+      chuteA: 0,
+      chuteB: 0,
+      oreLeft: def.maxOre,
+      tremorTimer: def.tremorInterval * 0.65,
+      tremorState: "calm", // calm | warning | active
+      tremorActiveLeft: 0,
+      shakeMag: 0,
+      ended: false,
+      bellStrikes: 0,
+      timeElapsed: 0
+    };
+    elOverlay.classList.add("hidden");
+    renderChordSlots();
+    updateHUD();
+  }
+
+  function renderChordSlots() {
+    elChordSlots.innerHTML = "";
+    state.def.chord.forEach((note) => {
+      const div = document.createElement("div");
+      div.className = "chord-slot";
+      div.dataset.note = note;
+      div.textContent = note;
+      elChordSlots.appendChild(div);
+    });
+  }
+
+  function updateHUD() {
+    const def = state.def;
+    elLevelName.textContent = def.name;
+    elOreLeft.textContent = state.oreLeft;
+
+    // Chord slots
+    const slots = elChordSlots.querySelectorAll(".chord-slot");
+    slots.forEach((slot) => {
+      const note = slot.dataset.note;
+      const active = (state.noteTimers[note] || 0) > 0 || state.gateOpen;
+      slot.classList.toggle("active", active);
+    });
+
+    // Gate status
+    if (state.gateOpen) {
+      elGateStatus.textContent = "ACOUSTIC GATE OPEN";
+      elGateStatus.classList.add("open");
+    } else {
+      const lit = def.chord.filter((n) => state.noteTimers[n] > 0).length;
+      elGateStatus.textContent = `GATE LOCKED (${lit}/${def.chord.length})`;
+      elGateStatus.classList.remove("open");
+    }
+
+    // Chute meters
+    const pctA = Math.min(100, (state.chuteA / def.quota) * 100);
+    const pctB = Math.min(100, (state.chuteB / def.quota) * 100);
+    elMeterA.style.width = `${pctA}%`;
+    elMeterB.style.width = `${pctB}%`;
+    elCountA.textContent = `${state.chuteA}/${def.quota}`;
+    elCountB.textContent = `${state.chuteB}/${def.quota}`;
+
+    const diff = state.chuteA - state.chuteB;
+    elMeterA.className = "meter-fill" + (state.chuteA >= def.quota ? " full" : "") + (diff >= 2 ? " warn" : "");
+    elMeterB.className = "meter-fill" + (state.chuteB >= def.quota ? " full" : "") + (diff <= -2 ? " warn" : "");
+
+    // Tremor indicator
+    elTremorInd.className = "tremor-indicator";
+    if (state.tremorState === "warning") {
+      elTremorInd.classList.add("warning");
+      elTremorText.textContent = "WARNING";
+    } else if (state.tremorState === "active") {
+      elTremorInd.classList.add("active");
+      elTremorText.textContent = "ACTIVE!";
+    } else {
+      elTremorText.textContent = "CALM";
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 12, speed = 180) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 40 + Math.random() * speed;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        r: 2 + Math.random() * 3,
+        life: 0.4 + Math.random() * 0.45,
+        maxLife: 0.85,
+        color
+      });
+    }
+  }
+
+  function spawnRing(x, y, color, maxR = 95) {
+    state.rings.push({ x, y, r: 16, maxR, color, alpha: 0.9 });
+  }
+
+  function launchOre(vx, vy) {
+    if (state.ended || state.oreLeft <= 0) return;
+    state.oreLeft--;
+    state.ores.push({
+      x: HOPPER.x,
+      y: HOPPER.y + 18,
+      vx,
+      vy,
+      r: ORE_RADIUS,
+      trail: []
+    });
+    spawnParticles(HOPPER.x, HOPPER.y + 16, "#8ad3ff", 7, 90);
+    elHint.style.opacity = "0";
+    updateHUD();
+  }
+
+  function getAimVelocity() {
+    const dx = aimPoint.x - HOPPER.x;
+    const dy = aimPoint.y - HOPPER.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const clamped = Math.min(dist, 260);
+    const speed = 180 + (clamped / 260) * (LAUNCH_SPEED_MAX - 180);
+    const nx = dx / dist;
+    const ny = Math.max(0.15, dy / dist);
+    const norm = Math.hypot(nx, ny);
+    return { vx: (nx / norm) * speed, vy: (ny / norm) * speed };
+  }
+
+  function pointerToCanvas(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = W / rect.width;
+    const scaleY = H / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!started || state.ended) return;
+    ensureAudio();
+    isAiming = true;
+    aimPoint = pointerToCanvas(e);
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!isAiming) return;
+    aimPoint = pointerToCanvas(e);
+  });
+
+  canvas.addEventListener("pointerup", () => {
+    if (!isAiming) return;
+    isAiming = false;
+    const { vx, vy } = getAimVelocity();
+    launchOre(vx, vy);
+  });
+
+  elBtnAudio.addEventListener("click", () => {
+    audioEnabled = !audioEnabled;
+    elBtnAudio.textContent = audioEnabled ? "SFX ON" : "SFX OFF";
+  });
+
+  elBtnReset.addEventListener("click", () => {
+    loadLevel(levelIndex);
+  });
+
+  elBtnStart.addEventListener("click", () => {
+    ensureAudio();
+    started = true;
+    elStartOverlay.classList.add("hidden");
+  });
+
+  elBtnRetry.addEventListener("click", () => {
+    loadLevel(levelIndex);
+  });
+
+  elBtnNext.addEventListener("click", () => {
+    loadLevel(levelIndex + 1);
+  });
+
+  // Collision helper: circle vs line segment
+  function collideCircleSegment(ball, x1, y1, x2, y2, restitution = 0.72) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return;
+    let t = ((ball.x - x1) * dx + (ball.y - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const cx = x1 + t * dx;
+    const cy = y1 + t * dy;
+    const distX = ball.x - cx;
+    const distY = ball.y - cy;
+    const dist = Math.hypot(distX, distY);
+    if (dist < ball.r && dist > 0.0001) {
+      const nx = distX / dist;
+      const ny = distY / dist;
+      ball.x += nx * (ball.r - dist);
+      ball.y += ny * (ball.r - dist);
+      const dot = ball.vx * nx + ball.vy * ny;
+      if (dot < 0) {
+        ball.vx -= (1 + restitution) * dot * nx;
+        ball.vy -= (1 + restitution) * dot * ny;
+      }
+    }
+  }
+
+  function endGame(won, reason) {
+    if (state.ended) return;
+    state.ended = true;
+    elOverlayTitle.textContent = won
+      ? (levelIndex === LEVELS.length - 1 ? "Mine Mastered!" : "Harmonic Balance Achieved")
+      : "Supply Imbalanced";
+    elOverlayBody.textContent = reason;
+    elOverlayStats.innerHTML = `
+      <span>Chute A: <strong>${state.chuteA}/${state.def.quota}</strong></span>
+      <span>Chute B: <strong>${state.chuteB}/${state.def.quota}</strong></span>
+      <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>
+    `;
+    elBtnNext.style.display = won ? "inline-block" : "none";
+    elBtnNext.textContent = levelIndex === LEVELS.length - 1 ? "Play Again" : "Next Level";
+    elOverlay.classList.remove("hidden");
+  }
+
+  function update(dt) {
+    if (!state) return;
+
+    // Ambient dust always moves
+    dust.forEach((d) => {
+      d.y += d.vy * dt;
+      if (d.y < -4) {
+        d.y = H + 4;
+        d.x = Math.random() * W;
+      }
+    });
+
+    if (!started || state.ended) return;
+
+    state.timeElapsed += dt;
+
+    // Update note decay timers
+    if (!state.gateOpen) {
+      let changed = false;
+      for (const note of state.def.chord) {
+        if (state.noteTimers[note] > 0) {
+          state.noteTimers[note] = Math.max(0, state.noteTimers[note] - dt);
+          if (state.noteTimers[note] === 0) changed = true;
+        }
+      }
+      if (changed) updateHUD();
+    } else {
+      state.gateAnim = Math.min(1, state.gateAnim + dt * 1.9);
+    }
+
+    // Update bell sway & glow
+    state.bells.forEach((b) => {
+      b.glow = Math.max(0, b.glow - dt * 0.65);
+      b.cooldown = Math.max(0, b.cooldown - dt);
+      const spring = -18 * b.swayAngle - 2.6 * b.swayVel;
+      b.swayVel += spring * dt;
+      b.swayAngle += b.swayVel * dt;
+    });
+
+    // Magnetic tremor cycle
+    if (state.tremorState === "calm") {
+      state.tremorTimer -= dt;
+      if (state.tremorTimer <= 1.8) {
+        state.tremorState = "warning";
+        updateHUD();
+      }
+    } else if (state.tremorState === "warning") {
+      state.tremorTimer -= dt;
+      state.shakeMag = 1.5;
+      if (state.tremorTimer <= 0) {
+        state.tremorState = "active";
+        state.tremorActiveLeft = state.def.tremorDuration;
+        playTremorRumble();
+        updateHUD();
+      }
+    } else if (state.tremorState === "active") {
+      state.tremorActiveLeft -= dt;
+      state.shakeMag = 4.5;
+      if (state.tremorActiveLeft <= 0) {
+        state.tremorState = "calm";
+        state.tremorTimer = state.def.tremorInterval;
+        state.shakeMag = 0;
+        updateHUD();
+      }
+    }
+
+    // Update ores
+    for (let i = state.ores.length - 1; i >= 0; i--) {
+      const o = state.ores[i];
+      o.vy += GRAVITY * dt;
+
+      // Apply magnetic tremor pull
+      if (state.tremorState === "active") {
+        state.def.magnets.forEach((m) => {
+          const dx = m.x - o.x;
+          const dy = m.y - o.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < m.radius && dist > 10) {
+            const pull = (1 - dist / m.radius) * state.def.tremorStrength;
+            o.vx += (dx / dist) * pull * dt;
+            o.vy += (dy / dist) * pull * dt;
+          }
+        });
+      }
+
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+
+      o.trail.push({ x: o.x, y: o.y });
+      if (o.trail.length > 10) o.trail.shift();
+
+      // Cavern side walls
+      if (o.x - o.r < 24) {
+        o.x = 24 + o.r;
+        o.vx = Math.abs(o.vx) * 0.72;
+      } else if (o.x + o.r > W - 24) {
+        o.x = W - 24 - o.r;
+        o.vx = -Math.abs(o.vx) * 0.72;
+      }
+
+      // Ceiling
+      if (o.y - o.r < 20) {
+        o.y = 20 + o.r;
+        o.vy = Math.abs(o.vy) * 0.65;
+      }
+
+      // Static mine walls
+      state.def.walls.forEach((w) => {
+        collideCircleSegment(o, w.x1, w.y1, w.x2, w.y2, 0.76);
+      });
+
+      // Acoustic gates (if locked)
+      if (!state.gateOpen) {
+        state.def.gates.forEach((g) => {
+          collideCircleSegment(o, g.x, g.y, g.x + g.w, g.y, 0.78);
+        });
+      }
+
+      // Tunnel bells
+      state.bells.forEach((b) => {
+        const dx = o.x - b.x;
+        const dy = o.y - b.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = o.r + b.r;
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          o.x = b.x + nx * minDist;
+          o.y = b.y + ny * minDist;
+          const dot = o.vx * nx + o.vy * ny;
+          if (dot < 0) {
+            o.vx -= 1.82 * dot * nx;
+            o.vy -= 1.82 * dot * ny;
+          }
+
+          if (b.cooldown <= 0) {
+            b.cooldown = 0.22;
+            b.glow = 1;
+            b.swayVel += (o.vx > 0 ? 1 : -1) * 5.2;
+            state.bellStrikes++;
+            playBell(b.note);
+            spawnRing(b.x, b.y, b.color, 110);
+            spawnParticles(b.x + nx * b.r, b.y + ny * b.r, b.color, 10, 150);
+
+            if (!state.gateOpen && b.note in state.noteTimers) {
+              state.noteTimers[b.note] = state.def.chordDuration;
+              const allLit = state.def.chord.every((n) => state.noteTimers[n] > 0);
+              if (allLit) {
+                state.gateOpen = true;
+                playChordFanfare(state.def.chord);
+                state.def.gates.forEach((g) => {
+                  spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
+                  spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+                });
+              }
+              updateHUD();
+            }
+          }
+        }
+      });
+
+      // Output chutes
+      const { A, B } = state.def.chutes;
+      let removed = false;
+      if (o.y + o.r > A.y && o.x > A.x && o.x < A.x + A.w) {
+        state.chuteA++;
+        playChuteTone(true);
+        spawnParticles(o.x, A.y, "#3de0a0", 14, 160);
+        state.ores.splice(i, 1);
+        removed = true;
+        updateHUD();
+      } else if (o.y + o.r > B.y && o.x > B.x && o.x < B.x + B.w) {
+        state.chuteB++;
+        playChuteTone(true);
+        spawnParticles(o.x, B.y, "#3de0a0", 14, 160);
+        state.ores.splice(i, 1);
+        removed = true;
+        updateHUD();
+      }
+
+      if (removed) continue;
+
+      // Hazard fissure
+      for (const h of state.def.hazards) {
+        if (o.y + o.r > h.y && o.x > h.x && o.x < h.x + h.w) {
+          playChuteTone(false);
+          spawnParticles(o.x, h.y, "#ff5b6e", 16, 170);
+          state.ores.splice(i, 1);
+          removed = true;
+          break;
+        }
+      }
+      if (removed) continue;
+
+      // Fell off bottom
+      if (o.y > H + 40) {
+        state.ores.splice(i, 1);
+      }
+    }
+
+    // Update particles & rings
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    for (let i = state.rings.length - 1; i >= 0; i--) {
+      const r = state.rings[i];
+      r.r += 190 * dt;
+      r.alpha = Math.max(0, 1 - r.r / r.maxR);
+      if (r.r >= r.maxR) state.rings.splice(i, 1);
+    }
+
+    // Win / Loss checks
+    const q = state.def.quota;
+    if (state.chuteA >= q && state.chuteB >= q) {
+      endGame(true, `Both output chutes filled to quota with harmonic balance!`);
+    } else if (Math.abs(state.chuteA - state.chuteB) >= q + 1) {
+      endGame(false, `One chute overloaded while the other lagged behind. Keep supply balanced!`);
+    } else if (state.oreLeft === 0 && state.ores.length === 0) {
+      endGame(false, `Out of cobalt ore before both chutes reached quota. Try again!`);
+    }
+  }
+
+  function drawBackground() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#0b1426");
+    grad.addColorStop(0.55, "#070c17");
+    grad.addColorStop(1, "#04070e");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle rock strata bands
+    ctx.fillStyle = "rgba(30, 52, 92, 0.14)";
+    for (let y = 70; y < H; y += 95) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W * 0.35, y + 18);
+      ctx.lineTo(W * 0.72, y - 12);
+      ctx.lineTo(W, y + 14);
+      ctx.lineTo(W, y + 36);
+      ctx.lineTo(0, y + 36);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Cavern border walls
+    ctx.fillStyle = "#0e172a";
+    ctx.fillRect(0, 0, 24, H);
+    ctx.fillRect(W - 24, 0, 24, H);
+    ctx.fillRect(0, 0, W, 20);
+    ctx.strokeStyle = "rgba(77, 166, 255, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 20, W - 48, H - 20);
+
+    // Floating dust motes
+    dust.forEach((d) => {
+      ctx.fillStyle = `rgba(138, 211, 255, ${d.alpha})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawMagnets() {
+    state.def.magnets.forEach((m) => {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.009);
+      let color = "rgba(120, 100, 255, 0.16)";
+      if (state.tremorState === "warning") color = `rgba(224, 169, 82, ${0.15 + pulse * 0.2})`;
+      if (state.tremorState === "active") color = `rgba(255, 91, 110, ${0.22 + pulse * 0.28})`;
+
+      const radGrad = ctx.createRadialGradient(m.x, m.y, 12, m.x, m.y, m.radius);
+      radGrad.addColorStop(0, color);
+      radGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = radGrad;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core magnetic ore crystal
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle =
+        state.tremorState === "active"
+          ? "#ff5b6e"
+          : state.tremorState === "warning"
+          ? "#e0a952"
+          : "#3b2f6b";
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-10, -10, 20, 20);
+      ctx.strokeRect(-10, -10, 20, 20);
+      ctx.restore();
+
+      if (state.tremorState === "active") {
+        ctx.strokeStyle = `rgba(255, 91, 110, ${0.35 + pulse * 0.4})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius * (0.45 + pulse * 0.45), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    });
+  }
+
+  function drawWallsAndGates() {
+    // Mine deflector rails
+    ctx.lineCap = "round";
+    state.def.walls.forEach((w) => {
+      ctx.strokeStyle = "#3a4b6b";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1);
+      ctx.lineTo(w.x2, w.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#c89b4b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1);
+      ctx.lineTo(w.x2, w.y2);
+      ctx.stroke();
+    });
+
+    // Acoustic gates
+    state.def.gates.forEach((g) => {
+      if (state.gateAnim >= 1) return;
+      const slide = state.gateAnim * (g.w * 0.52);
+      const halfW = g.w / 2 - slide;
+      ctx.save();
+      ctx.globalAlpha = 1 - state.gateAnim * 0.85;
+      ctx.fillStyle = "rgba(62, 166, 255, 0.35)";
+      ctx.strokeStyle = "#8ad3ff";
+      ctx.lineWidth = 2;
+      // Left & right sliding energy bars
+      ctx.fillRect(g.x, g.y - g.h / 2, halfW, g.h);
+      ctx.strokeRect(g.x, g.y - g.h / 2, halfW, g.h);
+      ctx.fillRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
+      ctx.strokeRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
+      ctx.restore();
+    });
+  }
+
+  function drawChutesAndHazards() {
+    // Output Chutes A & B
+    const drawChute = (c, label, count) => {
+      ctx.fillStyle = "rgba(18, 42, 66, 0.72)";
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.strokeStyle = count >= state.def.quota ? "#3de0a0" : "#e0a952";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 12);
+      ctx.lineTo(c.x, c.y + c.h);
+      ctx.lineTo(c.x + c.w, c.y + c.h);
+      ctx.lineTo(c.x + c.w, c.y - 12);
+      ctx.stroke();
+
+      ctx.fillStyle = count >= state.def.quota ? "#3de0a0" : "#e8f1ff";
+      ctx.font = "bold 16px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`CHUTE ${label}  (${count}/${state.def.quota})`, c.x + c.w / 2, c.y + 42);
+    };
+    drawChute(state.def.chutes.A, "A", state.chuteA);
+    drawChute(state.def.chutes.B, "B", state.chuteB);
+
+    // Hazard fissures
+    state.def.hazards.forEach((h) => {
+      const grad = ctx.createLinearGradient(0, h.y, 0, h.y + h.h);
+      grad.addColorStop(0, "rgba(255, 70, 90, 0.8)");
+      grad.addColorStop(1, "rgba(90, 10, 20, 0.95)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(h.x, h.y, h.w, h.h);
+
+      ctx.fillStyle = "#ffd1d6";
+      ctx.font = "bold 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("MAGNETIC FISSURE", h.x + h.w / 2, h.y + 27);
+    });
+  }
+
+  function drawBells() {
+    state.bells.forEach((b) => {
+      const timerRatio =
+        !state.gateOpen && b.note in state.noteTimers
+          ? state.noteTimers[b.note] / state.def.chordDuration
+          : state.gateOpen
+          ? 1
+          : 0;
+
+      // Support chain
+      ctx.strokeStyle = "rgba(180, 195, 220, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(b.x, 20);
+      ctx.lineTo(b.x, b.y - b.r);
+      ctx.stroke();
+
+      // Resonance timer halo
+      if (timerRatio > 0) {
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * timerRatio);
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.swayAngle * 0.2);
+
+      // Glow when struck or lit
+      if (b.glow > 0.01 || timerRatio > 0) {
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 18 * Math.max(b.glow, timerRatio > 0 ? 0.65 : 0);
+      }
+
+      const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, b.r);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.35, b.color);
+      g.addColorStop(1, "#183359");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Note letter
+      ctx.fillStyle = "#08111f";
+      ctx.font = "800 16px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(b.note, 0, 1);
+
+      ctx.restore();
+    });
+  }
+
+  function drawHopperAndAim() {
+    // Overhead dispenser hopper
+    ctx.fillStyle = "#263654";
+    ctx.strokeStyle = "#e0a952";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(HOPPER.x - 38, 18);
+    ctx.lineTo(HOPPER.x + 38, 18);
+    ctx.lineTo(HOPPER.x + 18, HOPPER.y + 8);
+    ctx.lineTo(HOPPER.x - 18, HOPPER.y + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Aim trajectory preview
+    if (isAiming && state.oreLeft > 0) {
+      const { vx, vy } = getAimVelocity();
+      ctx.fillStyle = "rgba(138, 211, 255, 0.85)";
+      let px = HOPPER.x;
+      let py = HOPPER.y + 18;
+      let pvx = vx;
+      let pvy = vy;
+      const step = 0.045;
+      for (let i = 0; i < 13; i++) {
+        pvy += GRAVITY * step;
+        px += pvx * step;
+        py += pvy * step;
+        ctx.globalAlpha = 1 - i / 14;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawOresAndEffects() {
+    // Shockwave rings
+    state.rings.forEach((r) => {
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = r.alpha;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    // Cobalt ore spheres
+    state.ores.forEach((o) => {
+      // Motion trail
+      for (let i = 0; i < o.trail.length; i++) {
+        const t = o.trail[i];
+        ctx.fillStyle = `rgba(62, 166, 255, ${(i / o.trail.length) * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, o.r * (0.4 + (i / o.trail.length) * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const g = ctx.createRadialGradient(o.x - 4, o.y - 4, 2, o.x, o.y, o.r);
+      g.addColorStop(0, "#d9f3ff");
+      g.addColorStop(0.45, "#3ea6ff");
+      g.addColorStop(1, "#0d3575");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.5)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    // Particles
+    state.particles.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shakeMag > 0.1) {
+      const sx = (Math.random() - 0.5) * state.shakeMag * 2;
+      const sy = (Math.random() - 0.5) * state.shakeMag * 2;
+      ctx.translate(sx, sy);
+    }
+
+    drawBackground();
+    drawMagnets();
+    drawChutesAndHazards();
+    drawWallsAndGates();
+    drawBells();
+    drawHopperAndAim();
+    drawOresAndEffects();
+
+    ctx.restore();
+  }
+
+  function loop(ts) {
+    if (!lastTime) lastTime = ts;
+    const dt = Math.min(0.033, (ts - lastTime) / 1000);
+    lastTime = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();
