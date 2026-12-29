@@ -622,7 +622,8 @@
 
   function tryUnlockBalanceGate() {
     if (state.def.mode !== "balance" || state.gateOpen) return;
-    if (state.chordComplete && isChutesBalanced()) {
+    const orbsDone = !state.orbs || state.orbs.length === 0 || state.orbsCollected >= state.orbs.length;
+    if (state.chordComplete && isChutesBalanced() && orbsDone) {
       state.gateOpen = true;
       playChordFanfare(state.def.chord);
       state.def.gates.forEach((g) => {
@@ -632,7 +633,7 @@
       state.popups.push({
         x: W / 2,
         y: 120,
-        text: "CHORD + BALANCE COMPLETE! GATES OPEN",
+        text: "ALL CONDITIONS MET! GATES OPEN",
         color: "#3de0a0",
         life: 2.0,
         maxLife: 2.0
@@ -640,7 +641,7 @@
       updateHUD();
       setTimeout(() => {
         if (state && !state.ended && state.def.mode === "balance" && state.gateOpen) {
-          endGame(true, "You completed the C → E → G chord and balanced Chute A & B between 45% and 55%!");
+          endGame(true, `Level ${levelIndex + 1} cleared! Harmonic chord complete and all requirements satisfied.`);
         }
       }, 900);
     }
@@ -1623,8 +1624,17 @@
           orb.collected = true;
           state.orbsCollected++;
           playChuteTone(true);
-          spawnParticles(orb.x, orb.y, "#e879f9", 12, 140);
-          spawnRing(orb.x, orb.y, "#38bdf8", 52);
+          spawnParticles(orb.x, orb.y, "#e879f9", 16, 175);
+          spawnRing(orb.x, orb.y, "#38bdf8", 72);
+          state.popups.push({
+            x: orb.x,
+            y: orb.y - 20,
+            text: `✦ ORB ${state.orbsCollected}/${state.orbs.length}`,
+            color: "#e879f9",
+            life: 1.1,
+            maxLife: 1.1
+          });
+          tryUnlockBalanceGate();
         }
       }
     }
@@ -2266,6 +2276,17 @@
         ctx.beginPath();
         ctx.arc(76 + i * 22, 49, 6.5, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // Energy orb progress badge (Level 4)
+      if (state.orbs && state.orbs.length > 0) {
+        const allOrbs = state.orbsCollected >= state.orbs.length;
+        ctx.fillStyle = "rgba(8, 15, 30, 0.8)";
+        ctx.strokeStyle = allOrbs ? "rgba(61, 224, 160, 0.7)" : "rgba(232, 121, 249, 0.6)";
+        ctx.fillRect(154, 36, 114, 26);
+        ctx.strokeRect(154, 36, 114, 26);
+        ctx.fillStyle = allOrbs ? "#3de0a0" : "#e879f9";
+        ctx.font = "bold 11px Segoe UI, sans-serif";
+        ctx.fillText(`✦ ORBS: ${state.orbsCollected}/${state.orbs.length}`, 164, 49);
       }
       ctx.restore();
     }
