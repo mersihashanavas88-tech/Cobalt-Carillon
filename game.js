@@ -21,6 +21,7 @@
   const elTremorInd = document.getElementById("tremor-indicator");
   const elTremorText = document.getElementById("tremor-text");
   const elOreLeft = document.getElementById("ore-left");
+  const elBtnMenu = document.getElementById("btn-menu");
   const elBtnAudio = document.getElementById("btn-audio");
   const elBtnReset = document.getElementById("btn-reset");
   const elOverlay = document.getElementById("overlay");
@@ -29,8 +30,15 @@
   const elOverlayStats = document.getElementById("overlay-stats");
   const elBtnRetry = document.getElementById("btn-overlay-retry");
   const elBtnNext = document.getElementById("btn-overlay-next");
-  const elStartOverlay = document.getElementById("start-overlay");
-  const elBtnStart = document.getElementById("btn-start");
+  const elFrontPage = document.getElementById("front-page");
+  const elBtnPlay = document.getElementById("btn-play");
+  const elBtnLevelSelect = document.getElementById("btn-level-select");
+  const elBtnHowToPlay = document.getElementById("btn-how-to-play");
+  const elLevelSelectOverlay = document.getElementById("level-select-overlay");
+  const elLevelGrid = document.getElementById("level-grid");
+  const elBtnLevelsBack = document.getElementById("btn-levels-back");
+  const elHowToPlayOverlay = document.getElementById("how-to-play-overlay");
+  const elBtnHowToBack = document.getElementById("btn-howto-back");
   const elHint = document.getElementById("canvas-hint");
 
   // Audio synthesizer (Web Audio API)
@@ -246,6 +254,83 @@
       hazards: [
         { x: 405, y: 575, w: 290, h: 45 }
       ]
+    },
+    {
+      name: "Level 4 — Resonant Faultline",
+      chord: ["D", "F", "A", "C"],
+      quota: 3,
+      maxOre: 22,
+      chordDuration: 14,
+      tremorInterval: 6.0,
+      tremorDuration: 3.1,
+      tremorStrength: 300,
+      bells: [
+        { x: 220, y: 210, r: 24, note: "D", color: "#65d6ff" },
+        { x: 415, y: 165, r: 24, note: "F", color: "#a78bfa" },
+        { x: 685, y: 165, r: 24, note: "A", color: "#f6c177" },
+        { x: 880, y: 210, r: 24, note: "C", color: "#4da6ff" }
+      ],
+      gates: [
+        { x: 125, y: 450, w: 205, h: 16 },
+        { x: 770, y: 450, w: 205, h: 16 }
+      ],
+      walls: [
+        { x1: 505, y1: 265, x2: 595, y2: 265 },
+        { x1: 245, y1: 325, x2: 345, y2: 360 },
+        { x1: 855, y1: 325, x2: 755, y2: 360 },
+        { x1: 450, y1: 445, x2: 650, y2: 445 },
+        { x1: 30, y1: 325, x2: 125, y2: 450 },
+        { x1: 1070, y1: 325, x2: 975, y2: 450 }
+      ],
+      magnets: [
+        { x: 350, y: 380, radius: 185 },
+        { x: 750, y: 380, radius: 185 }
+      ],
+      chutes: {
+        A: { x: 125, y: 545, w: 205, h: 68 },
+        B: { x: 770, y: 545, w: 205, h: 68 }
+      },
+      hazards: [
+        { x: 400, y: 575, w: 300, h: 45 }
+      ]
+    },
+    {
+      name: "Level 5 — Abyssal Harmonic Core",
+      chord: ["C", "E", "G", "B", "D"],
+      quota: 4,
+      maxOre: 26,
+      chordDuration: 15,
+      tremorInterval: 5.5,
+      tremorDuration: 3.2,
+      tremorStrength: 320,
+      bells: [
+        { x: 195, y: 205, r: 23, note: "C", color: "#4da6ff" },
+        { x: 375, y: 265, r: 23, note: "E", color: "#65d6ff" },
+        { x: 550, y: 175, r: 23, note: "G", color: "#79f2c0" },
+        { x: 725, y: 265, r: 23, note: "B", color: "#f6c177" },
+        { x: 905, y: 205, r: 23, note: "D", color: "#c084fc" }
+      ],
+      gates: [
+        { x: 120, y: 450, w: 210, h: 16 },
+        { x: 770, y: 450, w: 210, h: 16 }
+      ],
+      walls: [
+        { x1: 270, y1: 355, x2: 370, y2: 375 },
+        { x1: 830, y1: 355, x2: 730, y2: 375 },
+        { x1: 445, y1: 445, x2: 655, y2: 445 },
+        { x1: 28, y1: 320, x2: 120, y2: 450 },
+        { x1: 1072, y1: 320, x2: 980, y2: 450 }
+      ],
+      magnets: [
+        { x: 550, y: 350, radius: 235 }
+      ],
+      chutes: {
+        A: { x: 120, y: 545, w: 210, h: 68 },
+        B: { x: 770, y: 545, w: 210, h: 68 }
+      },
+      hazards: [
+        { x: 395, y: 575, w: 310, h: 45 }
+      ]
     }
   ];
 
@@ -258,13 +343,53 @@
     alpha: 0.15 + Math.random() * 0.4
   }));
 
-  // Game state
+  // Game state & progression (initially only Level 1 is unlocked)
   let levelIndex = 0;
+  let unlockedCount = Math.max(1, Math.min(LEVELS.length, Number(localStorage.getItem("cobalt_carillon_unlocked")) || 1));
   let state = null;
   let lastTime = 0;
   let started = false;
   let isAiming = false;
   let aimPoint = { x: HOPPER.x, y: HOPPER.y + 120 };
+
+  function saveProgress() {
+    localStorage.setItem("cobalt_carillon_unlocked", String(unlockedCount));
+  }
+
+  function renderLevelGrid() {
+    elLevelGrid.innerHTML = "";
+    LEVELS.forEach((lvl, idx) => {
+      const unlocked = idx < unlockedCount;
+      const completed = idx < unlockedCount - 1;
+      const btn = document.createElement("button");
+      btn.className = "level-card" + (unlocked ? "" : " locked") + (completed ? " completed" : "");
+      btn.disabled = !unlocked;
+      const shortName = lvl.name.replace(/^Level \d+\s*[—-]\s*/, "");
+      btn.innerHTML = `
+        <span class="level-num">${unlocked ? idx + 1 : "🔒"}</span>
+        <span class="level-title-sm">${shortName}</span>
+        <span class="level-badge">${completed ? "Cleared" : unlocked ? "Unlocked" : "Locked"}</span>
+      `;
+      if (unlocked) {
+        btn.addEventListener("click", () => {
+          ensureAudio();
+          elLevelSelectOverlay.classList.add("hidden");
+          elFrontPage.classList.add("hidden");
+          started = true;
+          loadLevel(idx);
+        });
+      }
+      elLevelGrid.appendChild(btn);
+    });
+  }
+
+  function showFrontPage() {
+    started = false;
+    elOverlay.classList.add("hidden");
+    elLevelSelectOverlay.classList.add("hidden");
+    elHowToPlayOverlay.classList.add("hidden");
+    elFrontPage.classList.remove("hidden");
+  }
 
   function loadLevel(idx) {
     levelIndex = idx % LEVELS.length;
@@ -438,6 +563,10 @@
     launchOre(vx, vy);
   });
 
+  elBtnMenu.addEventListener("click", () => {
+    showFrontPage();
+  });
+
   elBtnAudio.addEventListener("click", () => {
     audioEnabled = !audioEnabled;
     elBtnAudio.textContent = audioEnabled ? "SFX ON" : "SFX OFF";
@@ -447,10 +576,28 @@
     loadLevel(levelIndex);
   });
 
-  elBtnStart.addEventListener("click", () => {
+  elBtnPlay.addEventListener("click", () => {
     ensureAudio();
     started = true;
-    elStartOverlay.classList.add("hidden");
+    elFrontPage.classList.add("hidden");
+    loadLevel(Math.min(levelIndex, unlockedCount - 1));
+  });
+
+  elBtnLevelSelect.addEventListener("click", () => {
+    renderLevelGrid();
+    elLevelSelectOverlay.classList.remove("hidden");
+  });
+
+  elBtnLevelsBack.addEventListener("click", () => {
+    elLevelSelectOverlay.classList.add("hidden");
+  });
+
+  elBtnHowToPlay.addEventListener("click", () => {
+    elHowToPlayOverlay.classList.remove("hidden");
+  });
+
+  elBtnHowToBack.addEventListener("click", () => {
+    elHowToPlayOverlay.classList.add("hidden");
   });
 
   elBtnRetry.addEventListener("click", () => {
@@ -490,6 +637,10 @@
   function endGame(won, reason) {
     if (state.ended) return;
     state.ended = true;
+    if (won && levelIndex + 1 >= unlockedCount && unlockedCount < LEVELS.length) {
+      unlockedCount = levelIndex + 2;
+      saveProgress();
+    }
     elOverlayTitle.textContent = won
       ? (levelIndex === LEVELS.length - 1 ? "Mine Mastered!" : "Harmonic Balance Achieved")
       : "Supply Imbalanced";

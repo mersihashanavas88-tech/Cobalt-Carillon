@@ -49,6 +49,7 @@
       </div>
 
       <div class="hud-actions">
+        <button id="btn-menu" class="btn-icon" title="Main Menu">MENU</button>
         <button id="btn-audio" class="btn-icon" title="Toggle Sound">SFX ON</button>
         <button id="btn-reset" class="btn-icon" title="Reset Level">RESET</button>
       </div>
@@ -73,22 +74,67 @@
         </div>
       </div>
 
-      <div class="overlay" id="start-overlay">
-        <div class="overlay-card start-card">
+      <!-- Front Page / Main Menu -->
+      <div class="front-page" id="front-page">
+        <div class="mine-bg-layer" aria-hidden="true">
+          <div class="crystal crystal-1"></div>
+          <div class="crystal crystal-2"></div>
+          <div class="crystal crystal-3"></div>
+          <div class="crystal crystal-4"></div>
+          <div class="crystal crystal-5"></div>
+          <div class="crystal crystal-6"></div>
+
+          <div class="menu-bell bell-left">
+            <div class="bell-chain"></div>
+            <div class="bell-body"><span>C</span></div>
+            <div class="bell-wave"></div>
+          </div>
+          <div class="menu-bell bell-right">
+            <div class="bell-chain"></div>
+            <div class="bell-body"><span>G</span></div>
+            <div class="bell-wave wave-delay"></div>
+          </div>
+        </div>
+
+        <div class="front-content">
           <div class="start-crest"></div>
-          <h2>COBALT CARILLON</h2>
-          <p class="start-desc">
-            Deep inside the cobalt mines, launch ore spheres from the overhead hopper.
-            <strong>Strike tunnel bells</strong> to build harmonic chords,
-            <strong>unlock acoustic gates</strong>, and <strong>balance both output chutes</strong>
-            while avoiding pulsing <strong>magnetic ore tremors</strong>.
-          </p>
+          <h2 class="glowing-title">COBALT CARILLON</h2>
+          <p class="hero-subtitle">2D Musical Mine Physics Puzzle</p>
+
+          <div class="menu-buttons">
+            <button id="btn-play" class="btn-primary btn-menu-lg">Play Game</button>
+            <button id="btn-level-select" class="btn-secondary btn-menu-lg">Level Selection</button>
+            <button id="btn-how-to-play" class="btn-secondary btn-menu-lg">How to Play</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Level Selection Screen -->
+      <div class="overlay hidden" id="level-select-overlay">
+        <div class="overlay-card wide-card">
+          <h2>LEVEL SELECTION</h2>
+          <p class="overlay-sub">Complete each cavern to unlock the next harmonic shaft.</p>
+          <div class="level-grid" id="level-grid"></div>
+          <div class="overlay-buttons">
+            <button id="btn-levels-back" class="btn-secondary">Back to Menu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- How to Play Screen -->
+      <div class="overlay hidden" id="how-to-play-overlay">
+        <div class="overlay-card">
+          <h2>HOW TO PLAY</h2>
           <ul class="start-tips">
-            <li><strong>Aim &amp; Launch:</strong> Click &amp; drag inside the cavern (release to fire).</li>
-            <li><strong>Chord Lock:</strong> Ring all target notes before their glow fades to open the gate.</li>
-            <li><strong>Balance Rule:</strong> Fill Chute A &amp; B to quota without skewing them apart.</li>
+            <li><strong>Aim &amp; Launch:</strong> Click &amp; drag inside the cavern from the top hopper, then release to fire a cobalt ore sphere.</li>
+            <li><strong>Strike Tunnel Bells:</strong> Ring all notes of the target <strong>Harmonic Chord</strong> before their glow fades.</li>
+            <li><strong>Unlock Acoustic Gates:</strong> Completing the chord slides open the energy gates protecting the chutes.</li>
+            <li><strong>Balance Output Chutes:</strong> Deliver the required quota to both <strong>Chute A</strong> and <strong>Chute B</strong> without overloading one side.</li>
+            <li><strong>Magnetic Tremors:</strong> Time your shots around pulsing magnetic ore veins and avoid the central magnetic fissure.</li>
           </ul>
-          <button id="btn-start" class="btn-primary">Enter the Mine</button>
+          <div class="overlay-buttons">
+            <button id="btn-howto-back" class="btn-primary">Got It</button>
+          </div>
         </div>
       </div>
     </main>
