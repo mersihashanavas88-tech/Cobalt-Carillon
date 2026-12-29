@@ -110,6 +110,41 @@
     notes.forEach((note, idx) => {
       setTimeout(() => playBell(note, 0.18), idx * 70);
     });
+    // Acoustic gate unlock mechanical hum
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(160, now + 0.1);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.65);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now + 0.08);
+    osc.stop(now + 0.75);
+  }
+
+  function playErrorTone() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    const filter = ac.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 420;
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
   }
 
   function playChuteTone(isSuccess) {
@@ -518,22 +553,51 @@
     });
 
     if (!state.gateOpen && b.note in state.noteTimers) {
-      state.noteTimers[b.note] = state.def.chordDuration;
-      const allLit = state.def.chord.every((n) => state.noteTimers[n] > 0);
-      if (allLit) {
-        state.gateOpen = true;
-        playChordFanfare(state.def.chord);
-        state.def.gates.forEach((g) => {
-          spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
-          spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
-        });
+      const expected = state.def.chord[state.chordProgress];
+      if (b.note === expected) {
+        state.noteTimers[b.note] = state.def.chordDuration;
+        state.chordProgress++;
+        state.sequenceErrorTimer = 0;
+
+        if (state.chordProgress >= state.def.chord.length) {
+          state.gateOpen = true;
+          playChordFanfare(state.def.chord);
+          state.def.gates.forEach((g) => {
+            spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
+            spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+          });
+          state.popups.push({
+            x: W / 2,
+            y: 120,
+            text: "HARMONIC CHORD COMPLETE! GATES UNLOCKED",
+            color: "#3de0a0",
+            life: 2.0,
+            maxLife: 2.0
+          });
+        } else {
+          state.popups.push({
+            x: b.x,
+            y: b.y - b.r - 36,
+            text: `✓ ${state.chordProgress}/${state.def.chord.length} NEXT: ${state.def.chord[state.chordProgress]}`,
+            color: "#3de0a0",
+            life: 1.2,
+            maxLife: 1.2
+          });
+        }
+      } else {
+        // Wrong order: warn & reset sequence
+        state.chordProgress = 0;
+        for (const n of state.def.chord) state.noteTimers[n] = 0;
+        state.sequenceErrorTimer = 2.0;
+        playErrorTone();
+        spawnRing(b.x, b.y, "#ff5b6e", 115);
         state.popups.push({
-          x: W / 2,
-          y: 120,
-          text: "HARMONIC CHORD! GATES OPEN",
-          color: "#3de0a0",
-          life: 1.8,
-          maxLife: 1.8
+          x: b.x,
+          y: b.y - b.r - 36,
+          text: `✗ WRONG ORDER! EXPECTED ${expected}`,
+          color: "#ff5b6e",
+          life: 1.5,
+          maxLife: 1.5
         });
       }
       updateHUD();
@@ -573,6 +637,8 @@
         cooldown: 0
       })),
       noteTimers: Object.fromEntries(def.chord.map((n) => [n, 0])),
+      chordProgress: 0,
+      sequenceErrorTimer: 0,
       gateOpen: false,
       gateAnim: 0, // 0 closed -> 1 open
       chuteA: 0,
@@ -593,9 +659,16 @@
 
   function renderChordSlots() {
     elChordSlots.innerHTML = "";
-    state.def.chord.forEach((note) => {
+    state.def.chord.forEach((note, idx) => {
+      if (idx > 0) {
+        const arrow = document.createElement("span");
+        arrow.className = "chord-arrow";
+        arrow.textContent = "→";
+        elChordSlots.appendChild(arrow);
+      }
       const div = document.createElement("div");
       div.className = "chord-slot";
+      div.dataset.index = String(idx);
       div.dataset.note = note;
       div.textContent = note;
       elChordSlots.appendChild(div);
@@ -607,22 +680,27 @@
     elLevelName.textContent = def.name;
     elOreLeft.textContent = state.oreLeft;
 
-    // Chord slots
+    // Chord sequence slots (ordered)
     const slots = elChordSlots.querySelectorAll(".chord-slot");
     slots.forEach((slot) => {
-      const note = slot.dataset.note;
-      const active = (state.noteTimers[note] || 0) > 0 || state.gateOpen;
-      slot.classList.toggle("active", active);
+      const idx = Number(slot.dataset.index);
+      const completed = state.gateOpen || idx < state.chordProgress;
+      const isNext = !state.gateOpen && idx === state.chordProgress;
+      slot.classList.toggle("active", completed);
+      slot.classList.toggle("next", isNext);
     });
 
     // Gate status
+    elGateStatus.className = "gate-status";
     if (state.gateOpen) {
       elGateStatus.textContent = "ACOUSTIC GATE OPEN";
       elGateStatus.classList.add("open");
+    } else if (state.sequenceErrorTimer > 0) {
+      elGateStatus.textContent = "WRONG ORDER — SEQUENCE RESET!";
+      elGateStatus.classList.add("error");
     } else {
-      const lit = def.chord.filter((n) => state.noteTimers[n] > 0).length;
-      elGateStatus.textContent = `GATE LOCKED (${lit}/${def.chord.length})`;
-      elGateStatus.classList.remove("open");
+      const nextNote = def.chord[state.chordProgress];
+      elGateStatus.textContent = `SEQ ${state.chordProgress}/${def.chord.length} — NEXT: ${nextNote}`;
     }
 
     // Chute meters
@@ -853,7 +931,11 @@
     // Update playable miner movement, gravity, platform collisions & world bounds
     updateMiner(dt);
 
-    // Update note decay timers
+    // Update note decay timers & sequence error banner
+    if (state.sequenceErrorTimer > 0) {
+      state.sequenceErrorTimer = Math.max(0, state.sequenceErrorTimer - dt);
+      if (state.sequenceErrorTimer === 0) updateHUD();
+    }
     if (!state.gateOpen) {
       let changed = false;
       for (const note of state.def.chord) {
