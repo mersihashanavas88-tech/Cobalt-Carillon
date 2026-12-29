@@ -223,19 +223,28 @@
     },
     {
       name: "Level 2 — Echoing Vein",
-      chord: ["A", "C", "E"],
+      chord: ["C", "E", "G"],
       quota: 3,
-      maxOre: 16,
-      chordDuration: 16,
-      tremorInterval: 7.5,
-      tremorDuration: 2.9,
-      tremorStrength: 230,
+      maxOre: 18,
+      chordDuration: 20,
+      tremorInterval: 6.5,
+      tremorDuration: 2.8,
+      tremorStrength: 240,
+      minerStart: { x: 550, y: 400 },
+      platforms: [
+        { x: 24, y: 560, w: 112, h: 24 },    // Bottom-left ledge
+        { x: 964, y: 560, w: 112, h: 24 },   // Bottom-right ledge
+        { x: 115, y: 368, w: 220, h: 16 },   // Left bell platform (Cobalt C)
+        { x: 425, y: 438, w: 250, h: 16 },   // Central lower bridge
+        { x: 765, y: 368, w: 220, h: 16 },   // Right bell platform (Sapphire G)
+        { x: 310, y: 315, w: 160, h: 15 },   // Mid-left step
+        { x: 630, y: 315, w: 160, h: 15 },   // Mid-right step
+        { x: 440, y: 268, w: 220, h: 16 }    // Upper center platform (Azure E)
+      ],
       bells: [
-        { x: 255, y: 200, r: 26, note: "A", color: "#a78bfa" },
-        { x: 550, y: 175, r: 26, note: "C", color: "#4da6ff" },
-        { x: 845, y: 200, r: 26, note: "E", color: "#65d6ff" },
-        { x: 410, y: 325, r: 22, note: "A", color: "#a78bfa" },
-        { x: 690, y: 325, r: 22, note: "E", color: "#65d6ff" }
+        { x: 225, y: 315, r: 26, note: "C", name: "Cobalt", color: "#4da6ff" },
+        { x: 550, y: 215, r: 26, note: "E", name: "Azure", color: "#65d6ff" },
+        { x: 875, y: 315, r: 26, note: "G", name: "Sapphire", color: "#79f2c0" }
       ],
       gates: [
         { x: 140, y: 455, w: 210, h: 16 },
@@ -249,8 +258,8 @@
         { x1: 1065, y1: 340, x2: 960, y2: 455 }
       ],
       magnets: [
-        { x: 330, y: 390, radius: 170 },
-        { x: 770, y: 390, radius: 170 }
+        { x: 330, y: 390, radius: 175 },
+        { x: 770, y: 390, radius: 175 }
       ],
       chutes: {
         A: { x: 140, y: 545, w: 210, h: 68 },
