@@ -317,6 +317,11 @@
         { x: 455, y: 410, w: 190, h: 14 },
         { x: 770, y: 455, w: 200, h: 16 }
       ],
+      obstacles: [
+        { x: 270, y: 295, w: 24, h: 78 },  // Pillar between Azure (E) and moving left deck
+        { x: 806, y: 295, w: 24, h: 78 },  // Pillar between Octave (C5) and moving right deck
+        { x: 536, y: 210, w: 28, h: 68 }   // Center vault divider between Cobalt (C) and Sapphire (G)
+      ],
       walls: [
         { x1: 525, y1: 145, x2: 575, y2: 145 },
         { x1: 295, y1: 315, x2: 395, y2: 350 },
@@ -1514,6 +1519,27 @@
       }
     }
 
+    // Solid vault obstacles (require repositioning before striking bells)
+    if (state.def.obstacles) {
+      for (const ob of state.def.obstacles) {
+        if (
+          m.x + m.w / 2 > ob.x &&
+          m.x - m.w / 2 < ob.x + ob.w &&
+          m.y + m.h / 2 > ob.y &&
+          m.y - m.h / 2 < ob.y + ob.h
+        ) {
+          const overlapLeft = m.x + m.w / 2 - ob.x;
+          const overlapRight = ob.x + ob.w - (m.x - m.w / 2);
+          if (overlapLeft < overlapRight) {
+            m.x = ob.x - m.w / 2;
+          } else {
+            m.x = ob.x + ob.w + m.w / 2;
+          }
+          m.vx = 0;
+        }
+      }
+    }
+
     // Update moving platforms (Level 3+)
     const platforms = state.def.platforms || MINE_PLATFORMS;
     for (const p of platforms) {
@@ -1611,6 +1637,18 @@
         ctx.fill();
       }
     });
+    // Draw vault pillar obstacles (Level 3)
+    if (state.def.obstacles) {
+      state.def.obstacles.forEach((ob) => {
+        ctx.fillStyle = "#1f2a42";
+        ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
+        ctx.strokeStyle = "rgba(224, 169, 82, 0.6)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ob.x, ob.y, ob.w, ob.h);
+        ctx.fillStyle = "rgba(62, 166, 255, 0.25)";
+        ctx.fillRect(ob.x + 4, ob.y + 6, ob.w - 8, ob.h - 12);
+      });
+    }
   }
 
   function drawMiner() {
