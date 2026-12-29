@@ -59,6 +59,7 @@
     B: 246.94,
     C: 261.63,
     D: 293.66,
+    D5: 587.33,
     E: 329.63,
     F: 349.23,
     G: 392.0,
@@ -342,19 +343,50 @@
       ]
     },
     {
-      name: "Level 4 — Resonant Faultline",
-      chord: ["D", "F", "A", "C"],
+      name: "Level 4 — Crystal Faultline",
+      mode: "balance",
+      theme: "crystal",
+      chord: ["D", "F", "A", "D5"],
+      startA: 25,
+      startB: 75,
+      targetA: 50,
+      targetB: 50,
+      tolerance: 5,
       quota: 3,
       maxOre: 22,
-      chordDuration: 14,
-      tremorInterval: 6.0,
-      tremorDuration: 3.1,
-      tremorStrength: 300,
+      chordDuration: 999,
+      tremorInterval: 6.5,
+      tremorDuration: 2.6,
+      tremorStrength: 280,
+      fallingCrystals: true,
+      minerStart: { x: 550, y: 400 },
+      platforms: [
+        { x: 24, y: 560, w: 120, h: 24 },
+        { x: 956, y: 560, w: 120, h: 24 },
+        { x: 110, y: 375, w: 200, h: 16 },
+        { x: 790, y: 375, w: 200, h: 16 },
+        { x: 430, y: 445, w: 240, h: 16 },
+        { x: 305, y: 335, w: 140, h: 15, baseX: 305, moveX: 40, speed: 1.5 },
+        { x: 655, y: 335, w: 140, h: 15, baseX: 655, moveX: -40, speed: 1.5 },
+        { x: 350, y: 265, w: 155, h: 15, unstable: true, crumble: 0, fallen: false, respawn: 0 },
+        { x: 595, y: 265, w: 155, h: 15, unstable: true, crumble: 0, fallen: false, respawn: 0 }
+      ],
+      orbs: [
+        { x: 165, y: 345, collected: false },
+        { x: 375, y: 298, collected: false },
+        { x: 550, y: 410, collected: false },
+        { x: 550, y: 215, collected: false },
+        { x: 725, y: 298, collected: false },
+        { x: 935, y: 345, collected: false }
+      ],
+      beams: [
+        { x: 540, y: 20, w: 14, h: 520, period: 5.5, offset: 0 }
+      ],
       bells: [
-        { x: 220, y: 210, r: 24, note: "D", color: "#65d6ff" },
-        { x: 415, y: 165, r: 24, note: "F", color: "#a78bfa" },
-        { x: 685, y: 165, r: 24, note: "A", color: "#f6c177" },
-        { x: 880, y: 210, r: 24, note: "C", color: "#4da6ff" }
+        { x: 210, y: 320, r: 24, note: "D", name: "Cyan", color: "#38bdf8" },
+        { x: 425, y: 210, r: 24, note: "F", name: "Cobalt Prism", color: "#60a5fa" },
+        { x: 675, y: 210, r: 24, note: "A", name: "Amethyst Spire", color: "#a855f7" },
+        { x: 890, y: 320, r: 24, note: "D5", name: "Astral Crystals", color: "#e879f9" }
       ],
       gates: [
         { x: 125, y: 450, w: 205, h: 16 },
@@ -776,6 +808,10 @@
       chuteAPct: def.mode === "balance" ? (def.startA ?? 80) : 0,
       chuteBPct: def.mode === "balance" ? (def.startB ?? 20) : 0,
       chordComplete: false,
+      orbs: (def.orbs || []).map((o) => ({ ...o, collected: false })),
+      fallingShards: [],
+      shardTimer: 2.2,
+      orbsCollected: 0,
       oreLeft: def.maxOre,
       tremorTimer: def.tremorInterval * 0.65,
       tremorState: "calm", // calm | warning | active
@@ -1548,15 +1584,82 @@
       }
     }
 
+    // Update falling crystals (Level 4)
+    if (state.def.fallingCrystals) {
+      state.shardTimer -= dt;
+      if (state.shardTimer <= 0) {
+        state.shardTimer = 1.9 + Math.random() * 1.1;
+        state.fallingShards.push({
+          x: 110 + Math.random() * (W - 220),
+          y: 26,
+          vy: 195 + Math.random() * 75,
+          r: 10,
+          color: Math.random() > 0.5 ? "#a855f7" : "#38bdf8"
+        });
+      }
+      for (let i = state.fallingShards.length - 1; i >= 0; i--) {
+        const s = state.fallingShards[i];
+        s.y += s.vy * dt;
+        const m = state.miner;
+        if (m && m.invulnTimer <= 0 && Math.hypot(m.x - s.x, m.y - s.y) < s.r + 16) {
+          m.hp = Math.max(0, m.hp - 1);
+          m.invulnTimer = 1.2;
+          m.damageFlash = 0.4;
+          state.shakeMag = 6;
+          playErrorTone();
+          spawnParticles(s.x, s.y, s.color, 12, 160);
+          state.fallingShards.splice(i, 1);
+          if (m.hp <= 0) endGame(false, "Hit by falling crystal shards. Press Replay Level or R to retry!");
+          continue;
+        }
+        if (s.y > H + 20) state.fallingShards.splice(i, 1);
+      }
+    }
+
+    // Collect energy orbs
+    if (state.miner && state.orbs.length) {
+      for (const orb of state.orbs) {
+        if (!orb.collected && Math.hypot(state.miner.x - orb.x, state.miner.y - orb.y) < 28) {
+          orb.collected = true;
+          state.orbsCollected++;
+          playChuteTone(true);
+          spawnParticles(orb.x, orb.y, "#e879f9", 12, 140);
+          spawnRing(orb.x, orb.y, "#38bdf8", 52);
+        }
+      }
+    }
+
+    // Update unstable platforms respawn
+    if (state.def.platforms) {
+      for (const p of state.def.platforms) {
+        if (p.unstable && p.fallen) {
+          p.respawn -= dt;
+          if (p.respawn <= 0) {
+            p.fallen = false;
+            p.crumble = 0;
+          }
+        }
+      }
+    }
+
     // Platform collisions (landing smoothly on top surfaces)
     if (m.vy >= 0) {
       for (const p of platforms) {
+        if (p.unstable && p.fallen) continue;
         const withinX = m.x + m.w * 0.44 > p.x && m.x - m.w * 0.44 < p.x + p.w;
         const bottom = m.y + m.h / 2;
         if (withinX && prevBottom <= p.y + 10 && bottom >= p.y) {
           m.y = p.y - m.h / 2;
           m.vy = 0;
           m.onGround = true;
+          if (p.unstable) {
+            p.crumble = (p.crumble || 0) + dt;
+            if (p.crumble >= 0.9) {
+              p.fallen = true;
+              p.respawn = 2.6;
+              spawnParticles(p.x + p.w / 2, p.y, "#a855f7", 14, 150);
+            }
+          }
           break;
         }
       }
@@ -1616,27 +1719,87 @@
   function drawPlatforms() {
     const platforms = state.def.platforms || MINE_PLATFORMS;
     platforms.forEach((p) => {
+      if (p.unstable && p.fallen) return;
+      const shake = p.unstable && p.crumble > 0.1 ? (Math.random() - 0.5) * 4 : 0;
+      ctx.save();
+      ctx.translate(shake, 0);
       // Deck body
-      ctx.fillStyle = "#23334f";
+      ctx.fillStyle = p.unstable ? "#3b235a" : "#23334f";
       ctx.fillRect(p.x, p.y, p.w, p.h);
 
       // Top metallic trim
-      ctx.fillStyle = "#3e5885";
+      ctx.fillStyle = p.unstable ? "#a855f7" : "#3e5885";
       ctx.fillRect(p.x, p.y, p.w, 4);
 
       // Brass border
-      ctx.strokeStyle = "rgba(224, 169, 82, 0.55)";
+      ctx.strokeStyle = p.unstable ? "rgba(232, 121, 249, 0.7)" : "rgba(224, 169, 82, 0.55)";
       ctx.lineWidth = 1.5;
       ctx.strokeRect(p.x, p.y, p.w, p.h);
-
-      // Rivets
-      ctx.fillStyle = "rgba(224, 169, 82, 0.65)";
-      for (let rx = p.x + 12; rx < p.x + p.w - 8; rx += 32) {
-        ctx.beginPath();
-        ctx.arc(rx, p.y + p.h * 0.58, 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.restore();
     });
+
+    // Draw collectible energy orbs
+    if (state.orbs) {
+      const t = performance.now() * 0.004;
+      state.orbs.forEach((orb) => {
+        if (orb.collected) return;
+        const oy = orb.y + Math.sin(t + orb.x * 0.03) * 4;
+        ctx.save();
+        ctx.shadowColor = "#e879f9";
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = "#e879f9";
+        ctx.beginPath();
+        ctx.arc(orb.x, oy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(orb.x - 2, oy - 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    // Draw falling crystal shards
+    if (state.fallingShards) {
+      state.fallingShards.forEach((s) => {
+        ctx.save();
+        ctx.fillStyle = s.color;
+        ctx.shadowColor = s.color;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y - 12);
+        ctx.lineTo(s.x + 8, s.y);
+        ctx.lineTo(s.x, s.y + 12);
+        ctx.lineTo(s.x - 8, s.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    // Draw periodic energy beams
+    if (state.def.beams) {
+      state.def.beams.forEach((bm) => {
+        const phase = (state.timeElapsed + bm.offset) % bm.period;
+        const active = phase > bm.period - 1.4;
+        const warn = !active && phase > bm.period - 2.6;
+        if (!active && !warn) return;
+        ctx.save();
+        ctx.fillStyle = active ? "rgba(232, 121, 249, 0.55)" : "rgba(56, 189, 248, 0.25)";
+        ctx.fillRect(bm.x, bm.y, bm.w, bm.h);
+        if (active && state.miner && state.miner.invulnTimer <= 0) {
+          const m = state.miner;
+          if (m.x + m.w / 2 > bm.x && m.x - m.w / 2 < bm.x + bm.w && m.y + m.h / 2 > bm.y && m.y - m.h / 2 < bm.y + bm.h) {
+            m.hp = Math.max(0, m.hp - 1);
+            m.invulnTimer = 1.2;
+            m.damageFlash = 0.4;
+            playErrorTone();
+            if (m.hp <= 0) endGame(false, "Struck by an energy beam. Press Replay Level or R to retry!");
+          }
+        }
+        ctx.restore();
+      });
+    }
     // Draw vault pillar obstacles (Level 3)
     if (state.def.obstacles) {
       state.def.obstacles.forEach((ob) => {
