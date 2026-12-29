@@ -31,6 +31,7 @@
   const elBtnRetry = document.getElementById("btn-overlay-retry");
   const elBtnNext = document.getElementById("btn-overlay-next");
   const elBtnOverlayMenu = document.getElementById("btn-overlay-menu");
+  const elBtnOverlayLevels = document.getElementById("btn-overlay-levels");
   const elFrontPage = document.getElementById("front-page");
   const elBtnPlay = document.getElementById("btn-play");
   const elBtnLevelSelect = document.getElementById("btn-level-select");
@@ -1173,6 +1174,14 @@
     showFrontPage();
   });
 
+  if (elBtnOverlayLevels) {
+    elBtnOverlayLevels.addEventListener("click", () => {
+      elOverlay.classList.add("hidden");
+      renderLevelGrid();
+      elLevelSelectOverlay.classList.remove("hidden");
+    });
+  }
+
   // Collision helper: circle vs line segment
   function collideCircleSegment(ball, x1, y1, x2, y2, restitution = 0.72) {
     const dx = x2 - x1;
@@ -1220,15 +1229,23 @@
       ? (levelIndex === 0
           ? "Level 1 Complete"
           : levelIndex === LEVELS.length - 1
-          ? "Mine Mastered!"
+          ? "Eternal Cobalt Core Restored"
           : `Level ${levelIndex + 1} Complete`)
       : "Supply Imbalanced";
     elOverlayBody.textContent = reason;
-    elOverlayStats.innerHTML = `
-      <span>Score: <strong>${score}</strong></span>
-      <span>Chord: <strong>${state.def.chord.join(" → ")}</strong></span>
-      <span>Status: <strong>${statusLabel}</strong></span>
-    `;
+    if (won && levelIndex === LEVELS.length - 1) {
+      const levelList = LEVELS.map((_, i) => `L${i + 1} ${completedLevels.includes(i) ? "✓" : "○"}`).join("  •  ");
+      elOverlayStats.innerHTML = `
+        <span>Final Score: <strong>${score}</strong></span>
+        <span>Completed: <strong>${levelList}</strong></span>
+      `;
+    } else {
+      elOverlayStats.innerHTML = `
+        <span>Score: <strong>${score}</strong></span>
+        <span>Chord: <strong>${state.def.chord.join(" → ")}</strong></span>
+        <span>Status: <strong>${statusLabel}</strong></span>
+      `;
+    }
     elBtnNext.style.display = won ? "inline-block" : "none";
     elBtnNext.textContent =
       levelIndex === LEVELS.length - 1
