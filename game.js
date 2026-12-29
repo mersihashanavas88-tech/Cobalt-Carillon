@@ -56,6 +56,16 @@
     "C5": 523.25
   };
 
+  const BELL_NAMES = {
+    A: "Drift Bell",
+    B: "Beacon Bell",
+    C: "Crown Bell",
+    D: "Pulse Bell",
+    E: "Echo Bell",
+    F: "Vein Bell",
+    G: "Vault Bell"
+  };
+
   function ensureAudio() {
     if (!audioEnabled) return null;
     if (!audioCtx) {
@@ -491,8 +501,21 @@
     b.swayVel += swayImpulse;
     state.bellStrikes++;
     playBell(b.note);
-    spawnRing(b.x, b.y, b.color, 110);
-    spawnParticles(b.x, b.y, b.color, 12, 160);
+    // Double glowing sound-wave rings
+    spawnRing(b.x, b.y, b.color, 120);
+    setTimeout(() => {
+      if (state && !state.ended) spawnRing(b.x, b.y, "#e8f6ff", 85);
+    }, 85);
+    spawnParticles(b.x, b.y + b.r * 0.2, b.color, 14, 175);
+    // Floating visual feedback popup
+    state.popups.push({
+      x: b.x,
+      y: b.y - b.r - 18,
+      text: `♪ ${b.note} • ${b.name}`,
+      color: b.color,
+      life: 1.1,
+      maxLife: 1.1
+    });
 
     if (!state.gateOpen && b.note in state.noteTimers) {
       state.noteTimers[b.note] = state.def.chordDuration;
@@ -503,6 +526,14 @@
         state.def.gates.forEach((g) => {
           spawnParticles(g.x + g.w / 2, g.y, "#3de0a0", 26, 260);
           spawnRing(g.x + g.w / 2, g.y, "#3de0a0", 140);
+        });
+        state.popups.push({
+          x: W / 2,
+          y: 120,
+          text: "HARMONIC CHORD! GATES OPEN",
+          color: "#3de0a0",
+          life: 1.8,
+          maxLife: 1.8
         });
       }
       updateHUD();
@@ -532,8 +563,10 @@
       ores: [],
       particles: [],
       rings: [],
+      popups: [],
       bells: def.bells.map((b) => ({
         ...b,
+        name: b.name || BELL_NAMES[b.note] || "Alloy Bell",
         glow: 0,
         swayAngle: 0,
         swayVel: 0,
@@ -679,8 +712,21 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (!started || state.ended) return;
     ensureAudio();
+    const pt = pointerToCanvas(e);
+
+    // Allow clicking directly on a cobalt-alloy bell when miner is nearby
+    const m = state.miner;
+    for (const b of state.bells) {
+      const clickedBell = Math.hypot(pt.x - b.x, pt.y - b.y) <= b.r + 14;
+      const minerNearby = m ? Math.hypot(m.x - b.x, m.y - b.y) <= b.r + 135 : true;
+      if (clickedBell && minerNearby) {
+        strikeBell(b, (pt.x >= b.x ? -1 : 1) * 6.0);
+        return;
+      }
+    }
+
     isAiming = true;
-    aimPoint = pointerToCanvas(e);
+    aimPoint = pt;
     canvas.setPointerCapture(e.pointerId);
   });
 
@@ -986,6 +1032,14 @@
       r.r += 190 * dt;
       r.alpha = Math.max(0, 1 - r.r / r.maxR);
       if (r.r >= r.maxR) state.rings.splice(i, 1);
+    }
+
+    // Update floating feedback popups
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const p = state.popups[i];
+      p.life -= dt;
+      p.y -= 36 * dt;
+      if (p.life <= 0) state.popups.splice(i, 1);
     }
 
     // Win / Loss checks
@@ -1443,8 +1497,8 @@
           : 0;
 
       // Support chain
-      ctx.strokeStyle = "rgba(180, 195, 220, 0.35)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(224, 169, 82, 0.5)";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(b.x, 20);
       ctx.lineTo(b.x, b.y - b.r);
@@ -1455,42 +1509,63 @@
         ctx.strokeStyle = b.color;
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * timerRatio);
+        ctx.arc(b.x, b.y, b.r + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * timerRatio);
         ctx.stroke();
       }
 
       ctx.save();
       ctx.translate(b.x, b.y);
-      ctx.rotate(b.swayAngle * 0.2);
+      ctx.rotate(b.swayAngle * 0.24);
 
-      // Glow when struck or lit
+      // Glow when struck or resonating
       if (b.glow > 0.01 || timerRatio > 0) {
         ctx.shadowColor = b.color;
-        ctx.shadowBlur = 18 * Math.max(b.glow, timerRatio > 0 ? 0.65 : 0);
+        ctx.shadowBlur = 22 * Math.max(b.glow, timerRatio > 0 ? 0.65 : 0);
       }
 
-      const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, b.r);
+      // Cobalt-alloy bell silhouette (flared bell body)
+      const g = ctx.createLinearGradient(-b.r, -b.r, b.r, b.r);
       g.addColorStop(0, "#ffffff");
-      g.addColorStop(0.35, b.color);
-      g.addColorStop(1, "#183359");
+      g.addColorStop(0.28, b.color);
+      g.addColorStop(0.75, "#1d4e89");
+      g.addColorStop(1, "#0d2240");
       ctx.fillStyle = g;
+
       ctx.beginPath();
-      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.moveTo(-b.r * 0.38, -b.r * 0.92);
+      ctx.quadraticCurveTo(0, -b.r * 1.12, b.r * 0.38, -b.r * 0.92);
+      ctx.bezierCurveTo(b.r * 0.72, -b.r * 0.45, b.r * 0.78, b.r * 0.35, b.r * 1.04, b.r * 0.76);
+      ctx.lineTo(-b.r * 1.04, b.r * 0.76);
+      ctx.bezierCurveTo(-b.r * 0.78, b.r * 0.35, -b.r * 0.72, -b.r * 0.45, -b.r * 0.38, -b.r * 0.92);
+      ctx.closePath();
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.strokeStyle = "rgba(224, 169, 82, 0.85)";
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Note letter
+      // Swinging clapper ball at bell rim
+      const clapperOffset = Math.sin(b.swayAngle * 1.6) * 5;
+      ctx.fillStyle = "#f6d38b";
+      ctx.beginPath();
+      ctx.arc(clapperOffset, b.r * 0.82, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Note letter inside bell
       ctx.fillStyle = "#08111f";
-      ctx.font = "800 16px Segoe UI, sans-serif";
+      ctx.font = "800 17px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(b.note, 0, 1);
+      ctx.fillText(b.note, 0, 2);
 
       ctx.restore();
+
+      // Display bell's name and note clearly underneath
+      ctx.fillStyle = b.glow > 0.2 ? "#ffffff" : "rgba(224, 240, 255, 0.86)";
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${b.name} (${b.note})`, b.x, b.y + b.r + 22);
     });
   }
 
@@ -1573,6 +1648,19 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Floating bell-strike visual feedback popups
+    state.popups.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.font = "bold 13px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 8;
+      ctx.fillText(p.text, p.x, p.y);
+      ctx.shadowBlur = 0;
     });
     ctx.globalAlpha = 1;
   }
