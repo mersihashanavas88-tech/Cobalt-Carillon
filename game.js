@@ -63,7 +63,10 @@
     E: 329.63,
     F: 349.23,
     G: 392.0,
-    "C5": 523.25
+    "C5": 523.25,
+    "E5": 659.25,
+    "G5": 783.99,
+    "C6": 1046.5
   };
 
   const BELL_NAMES = {
@@ -417,20 +420,59 @@
       ]
     },
     {
-      name: "Level 5 — Abyssal Harmonic Core",
-      chord: ["C", "E", "G", "B", "D"],
+      name: "Level 5 — Abyssal Cobalt Core",
+      mode: "balance",
+      theme: "crystal",
+      hasCore: true,
+      chord: ["C5", "E5", "G5", "C6"],
+      startA: 20,
+      startB: 80,
+      targetA: 50,
+      targetB: 50,
+      tolerance: 5,
       quota: 4,
       maxOre: 26,
-      chordDuration: 15,
-      tremorInterval: 5.5,
-      tremorDuration: 3.2,
-      tremorStrength: 320,
+      chordDuration: 999,
+      tremorInterval: 5.8,
+      tremorDuration: 3.0,
+      tremorStrength: 300,
+      minerStart: { x: 550, y: 400 },
+      platforms: [
+        { x: 24, y: 560, w: 112, h: 24 },
+        { x: 964, y: 560, w: 112, h: 24 },
+        { x: 95, y: 375, w: 200, h: 16 },
+        { x: 805, y: 375, w: 200, h: 16 },
+        { x: 425, y: 445, w: 250, h: 16 },
+        { x: 300, y: 335, w: 145, h: 15, baseX: 300, moveX: 40, speed: 1.6 },
+        { x: 655, y: 335, w: 145, h: 15, baseX: 655, moveX: -40, speed: 1.6 },
+        { x: 340, y: 260, w: 160, h: 16 },
+        { x: 600, y: 260, w: 160, h: 16 }
+      ],
+      orbs: [
+        { x: 145, y: 340, collected: false },
+        { x: 255, y: 340, collected: false },
+        { x: 370, y: 298, collected: false },
+        { x: 420, y: 222, collected: false },
+        { x: 680, y: 222, collected: false },
+        { x: 730, y: 298, collected: false },
+        { x: 845, y: 340, collected: false },
+        { x: 955, y: 340, collected: false }
+      ],
+      stabilizers: [
+        { x: 120, y: 345, active: false },
+        { x: 365, y: 230, active: false },
+        { x: 735, y: 230, active: false },
+        { x: 980, y: 345, active: false }
+      ],
+      beams: [
+        { x: 330, y: 20, w: 12, h: 520, period: 6.0, offset: 0 },
+        { x: 758, y: 20, w: 12, h: 520, period: 6.0, offset: 3.0 }
+      ],
       bells: [
-        { x: 195, y: 205, r: 23, note: "C", color: "#4da6ff" },
-        { x: 375, y: 265, r: 23, note: "E", color: "#65d6ff" },
-        { x: 550, y: 175, r: 23, note: "G", color: "#79f2c0" },
-        { x: 725, y: 265, r: 23, note: "B", color: "#f6c177" },
-        { x: 905, y: 205, r: 23, note: "D", color: "#c084fc" }
+        { x: 195, y: 318, r: 24, note: "C5", name: "Core", color: "#4da6ff" },
+        { x: 420, y: 205, r: 24, note: "E5", name: "Harmony", color: "#65d6ff" },
+        { x: 680, y: 205, r: 24, note: "G5", name: "Resonance", color: "#79f2c0" },
+        { x: 905, y: 318, r: 24, note: "C6", name: "Eternal", color: "#e879f9" }
       ],
       gates: [
         { x: 120, y: 450, w: 210, h: 16 },
@@ -444,7 +486,8 @@
         { x1: 1072, y1: 320, x2: 980, y2: 450 }
       ],
       magnets: [
-        { x: 550, y: 350, radius: 235 }
+        { x: 350, y: 380, radius: 190 },
+        { x: 750, y: 380, radius: 190 }
       ],
       chutes: {
         A: { x: 120, y: 545, w: 210, h: 68 },
@@ -627,7 +670,8 @@
   function tryUnlockBalanceGate() {
     if (state.def.mode !== "balance" || state.gateOpen) return;
     const orbsDone = !state.orbs || state.orbs.length === 0 || state.orbsCollected >= state.orbs.length;
-    if (state.chordComplete && isChutesBalanced() && orbsDone) {
+    const stabDone = !state.stabilizers || state.stabilizers.length === 0 || state.stabilizersActive >= state.stabilizers.length;
+    if (state.chordComplete && isChutesBalanced() && orbsDone && stabDone) {
       state.gateOpen = true;
       playChordFanfare(state.def.chord);
       state.def.gates.forEach((g) => {
@@ -814,6 +858,8 @@
       chuteBPct: def.mode === "balance" ? (def.startB ?? 20) : 0,
       chordComplete: false,
       orbs: (def.orbs || []).map((o) => ({ ...o, collected: false })),
+      stabilizers: (def.stabilizers || []).map((s) => ({ ...s, active: false })),
+      stabilizersActive: 0,
       checkpoints: (def.checkpoints || []).map((c) => ({ ...c, active: false })),
       checkpoint: def.minerStart ? { ...def.minerStart } : { x: 550, y: 355 },
       fallingShards: [],
@@ -1681,6 +1727,28 @@
       }
     }
 
+    // Activate core stabilizers (Level 5)
+    if (state.miner && state.stabilizers) {
+      for (const st of state.stabilizers) {
+        if (!st.active && Math.hypot(state.miner.x - st.x, state.miner.y - st.y) < 38) {
+          st.active = true;
+          state.stabilizersActive++;
+          playChuteTone(true);
+          spawnParticles(st.x, st.y, "#3de0a0", 16, 170);
+          spawnRing(st.x, st.y, "#4da6ff", 70);
+          state.popups.push({
+            x: st.x,
+            y: st.y - 28,
+            text: `STABILIZER ${state.stabilizersActive}/${state.stabilizers.length}`,
+            color: "#3de0a0",
+            life: 1.2,
+            maxLife: 1.2
+          });
+          tryUnlockBalanceGate();
+        }
+      }
+    }
+
     // Activate checkpoints when reached
     if (state.miner && state.checkpoints) {
       for (const cp of state.checkpoints) {
@@ -1773,6 +1841,53 @@
       ctx.strokeRect(p.x, p.y, p.w, p.h);
       ctx.restore();
     });
+
+    // Draw large glowing Cobalt Core (Level 5)
+    if (state.def.hasCore) {
+      const pulse = 0.9 + Math.sin(performance.now() * 0.004) * 0.1;
+      const cx = W / 2;
+      const cy = 225;
+      ctx.save();
+      const cg = ctx.createRadialGradient(cx, cy, 12, cx, cy, 115 * pulse);
+      cg.addColorStop(0, "rgba(255, 255, 255, 0.9)");
+      cg.addColorStop(0.28, "rgba(62, 166, 255, 0.7)");
+      cg.addColorStop(0.65, "rgba(168, 85, 247, 0.25)");
+      cg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 115 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(cx, cy);
+      ctx.rotate(performance.now() * 0.0012);
+      ctx.strokeStyle = "#8ad3ff";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-26, -26, 52, 52);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = "#e879f9";
+      ctx.strokeRect(-22, -22, 44, 44);
+      ctx.restore();
+    }
+
+    // Draw core stabilizers (Level 5)
+    if (state.stabilizers) {
+      state.stabilizers.forEach((st) => {
+        ctx.save();
+        ctx.fillStyle = st.active ? "#3de0a0" : "#1e3a5f";
+        ctx.strokeStyle = st.active ? "#a7f3d0" : "#8ad3ff";
+        ctx.lineWidth = 2;
+        ctx.fillRect(st.x - 10, st.y - 16, 20, 32);
+        ctx.strokeRect(st.x - 10, st.y - 16, 20, 32);
+        if (st.active) {
+          ctx.strokeStyle = "rgba(61, 224, 160, 0.45)";
+          ctx.beginPath();
+          ctx.moveTo(st.x, st.y - 16);
+          ctx.lineTo(W / 2, 225);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+    }
 
     // Draw checkpoints (Level 4)
     if (state.checkpoints) {
