@@ -379,6 +379,10 @@
         { x: 725, y: 298, collected: false },
         { x: 935, y: 345, collected: false }
       ],
+      checkpoints: [
+        { x: 145, y: 345 },
+        { x: 955, y: 345 }
+      ],
       beams: [
         { x: 540, y: 20, w: 14, h: 520, period: 5.5, offset: 0 }
       ],
@@ -810,6 +814,8 @@
       chuteBPct: def.mode === "balance" ? (def.startB ?? 20) : 0,
       chordComplete: false,
       orbs: (def.orbs || []).map((o) => ({ ...o, collected: false })),
+      checkpoints: (def.checkpoints || []).map((c) => ({ ...c, active: false })),
+      checkpoint: def.minerStart ? { ...def.minerStart } : { x: 550, y: 355 },
       fallingShards: [],
       shardTimer: 2.2,
       orbsCollected: 0,
@@ -1675,10 +1681,30 @@
       }
     }
 
-    // Floor safety respawn on central bridge if falling into pit
+    // Activate checkpoints when reached
+    if (state.miner && state.checkpoints) {
+      for (const cp of state.checkpoints) {
+        if (!cp.active && Math.hypot(state.miner.x - cp.x, state.miner.y - cp.y) < 38) {
+          cp.active = true;
+          state.checkpoint = { x: cp.x, y: cp.y };
+          playChuteTone(true);
+          spawnRing(cp.x, cp.y, "#3de0a0", 60);
+          state.popups.push({
+            x: cp.x,
+            y: cp.y - 28,
+            text: "CHECKPOINT SAVED",
+            color: "#3de0a0",
+            life: 1.2,
+            maxLife: 1.2
+          });
+        }
+      }
+    }
+
+    // Floor safety respawn at last checkpoint if falling into pit
     if (m.y > H + 30) {
-      m.x = 550;
-      m.y = 355;
+      m.x = state.checkpoint.x;
+      m.y = state.checkpoint.y;
       m.vx = 0;
       m.vy = 0;
       spawnRing(m.x, m.y, "#8ad3ff", 65);
@@ -1747,6 +1773,24 @@
       ctx.strokeRect(p.x, p.y, p.w, p.h);
       ctx.restore();
     });
+
+    // Draw checkpoints (Level 4)
+    if (state.checkpoints) {
+      state.checkpoints.forEach((cp) => {
+        ctx.save();
+        ctx.strokeStyle = cp.active ? "#3de0a0" : "rgba(141, 162, 196, 0.55)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cp.x, cp.y + 30);
+        ctx.lineTo(cp.x, cp.y - 10);
+        ctx.stroke();
+        ctx.fillStyle = cp.active ? "#3de0a0" : "#64748b";
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y - 10, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
 
     // Draw collectible energy orbs
     if (state.orbs) {
