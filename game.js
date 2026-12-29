@@ -714,7 +714,11 @@
       vy: 0,
       facing: 1,
       onGround: false,
-      walkCycle: 0
+      walkCycle: 0,
+      hp: 3,
+      maxHp: 3,
+      invulnTimer: 0,
+      damageFlash: 0
     };
   }
 
@@ -1514,6 +1518,41 @@
     } else {
       m.walkCycle = 0;
     }
+
+    // Invulnerability & damage flash decay
+    if (m.invulnTimer > 0) m.invulnTimer = Math.max(0, m.invulnTimer - dt);
+    if (m.damageFlash > 0) m.damageFlash = Math.max(0, m.damageFlash - dt);
+
+    // Collision detection with active magnetic ore tremors (fair: avoidable by moving or jumping above!)
+    if (state.def.mode !== "exit" && state.tremorState === "active" && m.invulnTimer <= 0) {
+      for (const mag of state.def.magnets) {
+        const dist = Math.hypot(m.x - mag.x, m.y - mag.y);
+        if (dist < mag.radius * 0.36 && m.y > mag.y - 38) {
+          m.hp = Math.max(0, m.hp - 1);
+          m.invulnTimer = 1.2;
+          m.damageFlash = 0.45;
+          m.vy = -340;
+          m.vx = m.x >= mag.x ? 220 : -220;
+          m.onGround = false;
+          state.shakeMag = 7;
+          playErrorTone();
+          spawnRing(m.x, m.y, "#ff5b6e", 90);
+          spawnParticles(m.x, m.y, "#ff5b6e", 16, 190);
+          state.popups.push({
+            x: m.x,
+            y: m.y - 32,
+            text: "⚡ TREMOR HIT! -1 HP",
+            color: "#ff5b6e",
+            life: 1.2,
+            maxLife: 1.2
+          });
+          if (m.hp <= 0) {
+            endGame(false, "Overwhelmed by magnetic ore tremors. Press Replay Level or R to try again!");
+          }
+          break;
+        }
+      }
+    }
   }
 
   function drawPlatforms() {
@@ -1574,11 +1613,15 @@
     ctx.fillRect(-m.facing * 12 - 4, -8, 8, 16);
     ctx.strokeRect(-m.facing * 12 - 4, -8, 8, 16);
 
-    // Body / miner suit
-    ctx.fillStyle = "#2d3f5e";
+    // Body / miner suit (flashes red on damage, blinks when invulnerable)
+    if (m.invulnTimer > 0 && Math.floor(m.invulnTimer * 12) % 2 === 0) {
+      ctx.globalAlpha = 0.55;
+    }
+    ctx.fillStyle = m.damageFlash > 0 ? "#ff5b6e" : "#2d3f5e";
     ctx.fillRect(-9, -6, 18, 20);
     ctx.fillStyle = "#e0a952";
     ctx.fillRect(-9, 1, 18, 4); // utility belt
+    ctx.globalAlpha = 1;
 
     // Legs (animated)
     const swing = m.onGround ? Math.sin(m.walkCycle) * 4 : 3;
@@ -1971,6 +2014,28 @@
     drawHopperAndAim();
     drawMiner();
     drawOresAndEffects();
+
+    // Miner HP pips (Level 2+)
+    if (state.def.mode !== "exit" && state.miner) {
+      ctx.save();
+      ctx.fillStyle = "rgba(8, 15, 30, 0.8)";
+      ctx.strokeStyle = "rgba(62, 166, 255, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(36, 36, 108, 26);
+      ctx.strokeRect(36, 36, 108, 26);
+      ctx.fillStyle = "#8da2c4";
+      ctx.font = "bold 10px Segoe UI, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("HP", 46, 49);
+      for (let i = 0; i < state.miner.maxHp; i++) {
+        ctx.fillStyle = i < state.miner.hp ? "#3de0a0" : "rgba(255,255,255,0.16)";
+        ctx.beginPath();
+        ctx.arc(76 + i * 22, 49, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     ctx.restore();
   }
