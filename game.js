@@ -188,40 +188,37 @@
   // Levels definition
   const LEVELS = [
     {
-      name: "Level 1 — Deep-Crust Drift",
-      chord: ["C", "E", "G"],
-      quota: 2,
-      maxOre: 14,
-      chordDuration: 18,
-      tremorInterval: 9.5,
-      tremorDuration: 2.6,
-      tremorStrength: 180,
+      name: "Level 1 — Cobalt Cavern",
+      mode: "exit",
+      chord: ["C", "G"],
+      quota: 0,
+      maxOre: 0,
+      chordDuration: 999,
+      tremorInterval: 999,
+      tremorDuration: 0,
+      tremorStrength: 0,
+      minerStart: { x: 95, y: 525 },
+      platforms: [
+        { x: 24, y: 560, w: 1052, h: 40 },   // Solid cavern floor
+        { x: 140, y: 475, w: 230, h: 18 },   // Left platform (85px step)
+        { x: 430, y: 390, w: 240, h: 18 },   // Center bridge (85px step)
+        { x: 730, y: 390, w: 250, h: 18 }    // Right platform (same level)
+      ],
       bells: [
-        { x: 340, y: 215, r: 28, note: "C", color: "#4da6ff" },
-        { x: 550, y: 245, r: 28, note: "E", color: "#65d6ff" },
-        { x: 760, y: 215, r: 28, note: "G", color: "#79f2c0" }
+        { x: 255, y: 422, r: 26, note: "C", name: "Cobalt", color: "#4da6ff" },
+        { x: 855, y: 337, r: 26, note: "G", name: "Azure", color: "#79f2c0" }
       ],
       gates: [
-        { x: 165, y: 465, w: 180, h: 16 },
-        { x: 755, y: 465, w: 180, h: 16 }
+        { x: 930, y: 455, w: 18, h: 105, vertical: true }
       ],
-      walls: [
-        // Central divider above hazard
-        { x1: 485, y1: 445, x2: 615, y2: 445 },
-        // Outer angled guides into chutes
-        { x1: 40, y1: 350, x2: 160, y2: 465 },
-        { x1: 1060, y1: 350, x2: 940, y2: 465 }
-      ],
-      magnets: [
-        { x: 550, y: 390, radius: 190 }
-      ],
+      exit: { x: 968, y: 478, w: 72, h: 82 },
+      walls: [],
+      magnets: [],
       chutes: {
-        A: { x: 155, y: 545, w: 190, h: 68 },
-        B: { x: 755, y: 545, w: 190, h: 68 }
+        A: { x: 0, y: 999, w: 0, h: 0 },
+        B: { x: 0, y: 999, w: 0, h: 0 }
       },
-      hazards: [
-        { x: 440, y: 575, w: 220, h: 45 }
-      ]
+      hazards: []
     },
     {
       name: "Level 2 — Echoing Vein",
@@ -479,7 +476,7 @@
       if (!started) return;
       e.preventDefault();
       if (state && state.miner && state.miner.onGround) {
-        state.miner.vy = -495;
+        state.miner.vy = -540;
         state.miner.onGround = false;
         spawnParticles(state.miner.x, state.miner.y + state.miner.h / 2, "#8ad3ff", 5, 75);
       }
@@ -604,10 +601,10 @@
     }
   }
 
-  function createMiner() {
+  function createMiner(start = { x: 550, y: 355 }) {
     return {
-      x: 550,
-      y: 355,
+      x: start.x,
+      y: start.y,
       w: 26,
       h: 40,
       vx: 0,
@@ -623,7 +620,7 @@
     const def = LEVELS[levelIndex];
     state = {
       def,
-      miner: createMiner(),
+      miner: createMiner(def.minerStart || { x: 550, y: 355 }),
       ores: [],
       particles: [],
       rings: [],
@@ -715,9 +712,16 @@
     elMeterA.className = "meter-fill" + (state.chuteA >= def.quota ? " full" : "") + (diff >= 2 ? " warn" : "");
     elMeterB.className = "meter-fill" + (state.chuteB >= def.quota ? " full" : "") + (diff <= -2 ? " warn" : "");
 
-    // Tremor indicator
+    // Tremor indicator & HUD mode visibility
+    const isExitMode = def.mode === "exit";
     elTremorInd.className = "tremor-indicator";
-    if (state.tremorState === "warning") {
+    if (isExitMode) {
+      elTremorText.textContent = "NONE";
+      elCountA.textContent = "--";
+      elCountB.textContent = "--";
+      elMeterA.style.width = "0%";
+      elMeterB.style.width = "0%";
+    } else if (state.tremorState === "warning") {
       elTremorInd.classList.add("warning");
       elTremorText.textContent = "WARNING";
     } else if (state.tremorState === "active") {
@@ -837,7 +841,7 @@
     ensureAudio();
     started = true;
     elFrontPage.classList.add("hidden");
-    loadLevel(Math.min(levelIndex, unlockedCount - 1));
+    loadLevel(0);
   });
 
   elBtnLevelSelect.addEventListener("click", () => {
@@ -899,14 +903,20 @@
       saveProgress();
     }
     elOverlayTitle.textContent = won
-      ? (levelIndex === LEVELS.length - 1 ? "Mine Mastered!" : "Harmonic Balance Achieved")
+      ? (levelIndex === 0
+          ? "Level 1 Complete"
+          : levelIndex === LEVELS.length - 1
+          ? "Mine Mastered!"
+          : "Harmonic Balance Achieved")
       : "Supply Imbalanced";
     elOverlayBody.textContent = reason;
-    elOverlayStats.innerHTML = `
-      <span>Chute A: <strong>${state.chuteA}/${state.def.quota}</strong></span>
-      <span>Chute B: <strong>${state.chuteB}/${state.def.quota}</strong></span>
-      <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>
-    `;
+    elOverlayStats.innerHTML =
+      state.def.mode === "exit"
+        ? `<span>Sequence: <strong>${state.def.chord.join(" → ")}</strong></span>
+           <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>`
+        : `<span>Chute A: <strong>${state.chuteA}/${state.def.quota}</strong></span>
+           <span>Chute B: <strong>${state.chuteB}/${state.def.quota}</strong></span>
+           <span>Bell Strikes: <strong>${state.bellStrikes}</strong></span>`;
     elBtnNext.style.display = won ? "inline-block" : "none";
     elBtnNext.textContent = levelIndex === LEVELS.length - 1 ? "Play Again" : "Next Level";
     elOverlay.classList.remove("hidden");
@@ -958,8 +968,11 @@
       b.swayAngle += b.swayVel * dt;
     });
 
-    // Magnetic tremor cycle
-    if (state.tremorState === "calm") {
+    // Magnetic tremor cycle (skip on Level 1 exit mode)
+    if (state.def.mode === "exit") {
+      state.tremorState = "calm";
+      state.shakeMag = 0;
+    } else if (state.tremorState === "calm") {
       state.tremorTimer -= dt;
       if (state.tremorTimer <= 1.8) {
         state.tremorState = "warning";
@@ -1125,13 +1138,23 @@
     }
 
     // Win / Loss checks
-    const q = state.def.quota;
-    if (state.chuteA >= q && state.chuteB >= q) {
-      endGame(true, `Both output chutes filled to quota with harmonic balance!`);
-    } else if (Math.abs(state.chuteA - state.chuteB) >= q + 1) {
-      endGame(false, `One chute overloaded while the other lagged behind. Keep supply balanced!`);
-    } else if (state.oreLeft === 0 && state.ores.length === 0) {
-      endGame(false, `Out of cobalt ore before both chutes reached quota. Try again!`);
+    if (state.def.mode === "exit") {
+      if (state.gateOpen && state.def.exit) {
+        const ex = state.def.exit;
+        const m = state.miner;
+        if (m && m.x > ex.x && m.x < ex.x + ex.w && m.y + m.h / 2 > ex.y) {
+          endGame(true, "You struck Cobalt (C) then Azure (G), unlocked the acoustic gate, and reached the exit!");
+        }
+      }
+    } else {
+      const q = state.def.quota;
+      if (state.chuteA >= q && state.chuteB >= q) {
+        endGame(true, `Both output chutes filled to quota with harmonic balance!`);
+      } else if (Math.abs(state.chuteA - state.chuteB) >= q + 1) {
+        endGame(false, `One chute overloaded while the other lagged behind. Keep supply balanced!`);
+      } else if (state.oreLeft === 0 && state.ores.length === 0) {
+        endGame(false, `Out of cobalt ore before both chutes reached quota. Try again!`);
+      }
     }
   }
 
@@ -1282,7 +1305,7 @@
 
     // Gravity
     const prevBottom = m.y + m.h / 2;
-    m.vy += 1180 * dt;
+    m.vy += 1100 * dt;
     m.vy = Math.min(m.vy, 760);
 
     m.x += m.vx * dt;
@@ -1302,12 +1325,26 @@
       m.vy = 0;
     }
 
+    // Closed vertical acoustic gate collision
+    if (!state.gateOpen) {
+      for (const g of state.def.gates) {
+        if (!g.vertical) continue;
+        if (m.y + m.h / 2 > g.y && m.y - m.h / 2 < g.y + g.h) {
+          if (m.x + m.w / 2 > g.x && m.x < g.x + g.w / 2) {
+            m.x = g.x - m.w / 2;
+            m.vx = 0;
+          }
+        }
+      }
+    }
+
     // Platform collisions (landing smoothly on top surfaces)
+    const platforms = state.def.platforms || MINE_PLATFORMS;
     if (m.vy >= 0) {
-      for (const p of MINE_PLATFORMS) {
-        const withinX = m.x + m.w * 0.42 > p.x && m.x - m.w * 0.42 < p.x + p.w;
+      for (const p of platforms) {
+        const withinX = m.x + m.w * 0.44 > p.x && m.x - m.w * 0.44 < p.x + p.w;
         const bottom = m.y + m.h / 2;
-        if (withinX && prevBottom <= p.y + 8 && bottom >= p.y) {
+        if (withinX && prevBottom <= p.y + 10 && bottom >= p.y) {
           m.y = p.y - m.h / 2;
           m.vy = 0;
           m.onGround = true;
@@ -1333,7 +1370,8 @@
   }
 
   function drawPlatforms() {
-    MINE_PLATFORMS.forEach((p) => {
+    const platforms = state.def.platforms || MINE_PLATFORMS;
+    platforms.forEach((p) => {
       // Deck body
       ctx.fillStyle = "#23334f";
       ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -1516,23 +1554,45 @@
     // Acoustic gates
     state.def.gates.forEach((g) => {
       if (state.gateAnim >= 1) return;
-      const slide = state.gateAnim * (g.w * 0.52);
-      const halfW = g.w / 2 - slide;
       ctx.save();
       ctx.globalAlpha = 1 - state.gateAnim * 0.85;
       ctx.fillStyle = "rgba(62, 166, 255, 0.35)";
       ctx.strokeStyle = "#8ad3ff";
       ctx.lineWidth = 2;
-      // Left & right sliding energy bars
-      ctx.fillRect(g.x, g.y - g.h / 2, halfW, g.h);
-      ctx.strokeRect(g.x, g.y - g.h / 2, halfW, g.h);
-      ctx.fillRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
-      ctx.strokeRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
+      if (g.vertical) {
+        const lift = state.gateAnim * g.h;
+        ctx.fillRect(g.x, g.y - lift, g.w, g.h);
+        ctx.strokeRect(g.x, g.y - lift, g.w, g.h);
+      } else {
+        const slide = state.gateAnim * (g.w * 0.52);
+        const halfW = g.w / 2 - slide;
+        ctx.fillRect(g.x, g.y - g.h / 2, halfW, g.h);
+        ctx.strokeRect(g.x, g.y - g.h / 2, halfW, g.h);
+        ctx.fillRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
+        ctx.strokeRect(g.x + g.w - halfW, g.y - g.h / 2, halfW, g.h);
+      }
       ctx.restore();
     });
   }
 
   function drawChutesAndHazards() {
+    // Exit portal for Level 1
+    if (state.def.mode === "exit" && state.def.exit) {
+      const ex = state.def.exit;
+      const open = state.gateOpen;
+      ctx.save();
+      ctx.fillStyle = open ? "rgba(61, 224, 160, 0.25)" : "rgba(30, 45, 70, 0.6)";
+      ctx.strokeStyle = open ? "#3de0a0" : "rgba(141, 162, 196, 0.5)";
+      ctx.lineWidth = 3;
+      ctx.fillRect(ex.x, ex.y, ex.w, ex.h);
+      ctx.strokeRect(ex.x, ex.y, ex.w, ex.h);
+      ctx.fillStyle = open ? "#3de0a0" : "#8da2c4";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(open ? "EXIT OPEN" : "EXIT", ex.x + ex.w / 2, ex.y - 10);
+      ctx.restore();
+      return;
+    }
     // Output Chutes A & B
     const drawChute = (c, label, count) => {
       ctx.fillStyle = "rgba(18, 42, 66, 0.72)";
